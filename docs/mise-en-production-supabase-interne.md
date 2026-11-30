@@ -14,7 +14,8 @@ fonctions, redémarrage, reprise de l'historique, image du site).
 | 1 | RSSI | Test du flux Qualys depuis la base |
 | 2 | RSSI | Arrêt des calculs sur l'instance actuelle |
 | 3 | RSSI | Migrations sur la base interne |
-| 4 | DSI | Secrets, fonctions, reprise de l'historique, site |
+| 4 | RSSI | Construction et envoi de l'image du site |
+| 4 bis | DSI | Secrets, fonctions, reprise de l'historique, mise à jour du site |
 | 5 | RSSI | Planification des calculs de nuit |
 | 6 | RSSI | Profils et vérifications |
 | 7 | RSSI / DSI | Retour arrière éventuel, puis arrêt de l'instance actuelle |
@@ -82,9 +83,22 @@ En cas d'erreur, s'arrêter et corriger avant de passer au fichier suivant.
 > **Profils** : la migration `profils` donne le profil **RSSI à tous les comptes existants**
 > de la base interne (pour ne bloquer personne). Les ajuster à l'étape 6.
 
-## 4. Partie serveur (DSI)
+## 4. Image du site (RSSI)
 
-Prérequis : étape 3 terminée. Le RSSI transmet les valeurs des secrets par le coffre
+Depuis le dépôt, avec le `.env` du Supabase interne (les variables `VITE_*` sont figées au
+moment du build) :
+
+```bash
+npm ci
+npm run build
+docker build --no-cache -t pki-app .
+docker tag pki-app:latest infragit-moe.als.lan/ssi/pki-frontend:latest
+docker push infragit-moe.als.lan/ssi/pki-frontend:latest
+```
+
+## 4 bis. Partie serveur (DSI)
+
+Prérequis : étapes 3 et 4 terminées. Le RSSI transmet les valeurs des secrets par le coffre
 habituel (jamais par ticket ni message) :
 
 | Secret | Valeur |
@@ -118,7 +132,8 @@ habituel (jamais par ticket ni message) :
    les listes nominatives Varonis, ni le cache des alertes, ni le détail par actif Qualys.
    Tout est écrit en une seule transaction ; il refuse d'écrire si les tables sont déjà
    remplies.
-5. **Site** : déployer la nouvelle image (voir le README, « Build et image Docker »).
+5. **Site** : récupérer la nouvelle image (`docker pull infragit-moe.als.lan/ssi/pki-frontend:latest`)
+   et redémarrer le conteneur du site.
 6. **Clé anon** : communiquer au RSSI la clé anon du Supabase interne (`ANON_KEY` du
    fichier `.env`), nécessaire à l'étape 5 si le Studio ne l'affiche pas.
 
