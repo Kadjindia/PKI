@@ -49,7 +49,7 @@ type SectionKey = "compte" | "apparence" | "utilisateurs";
 const SECTIONS: { key: SectionKey; label: string; icon: string; title: string; sub: string; rssi?: boolean }[] = [
   { key: "compte", label: "Mon compte", icon: "👤", title: "Mon compte", sub: "Vos droits sont attribués par le RSSI." },
   { key: "apparence", label: "Apparence", icon: "🎨", title: "Apparence", sub: "Choix mémorisé sur ce poste." },
-  { key: "utilisateurs", label: "Utilisateurs et profils", icon: "👥", title: "Utilisateurs et profils", sub: "Le profil détermine les onglets visibles et le droit de modifier. Un nouveau compte n'a accès à rien tant qu'un profil ne lui est pas attribué.", rssi: true },
+  { key: "utilisateurs", label: "Utilisateurs et profils", icon: "👥", title: "Utilisateurs et profils", sub: "Attribuez un profil à chaque compte : il détermine les onglets visibles et le droit de modifier. Un nouveau compte n'a accès à rien tant qu'il n'a pas de profil.", rssi: true },
 ];
 
 export default function Settings() {
