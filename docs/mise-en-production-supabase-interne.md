@@ -4,67 +4,48 @@ BitSight et Cortex XSIAM tournent déjà sur le Supabase interne. Cette procédu
 et Qualys, les profils d'accès, et reprend l'historique déjà calculé (courbes d'évolution,
 délais de correction, cache des fiches Qualys).
 
-Ordre à respecter : **0 → 9**. Les étapes 0 et 1 peuvent être lancées en avance ; les étapes
-2 à 7 se font d'une traite, idéalement en journée (les calculs démarrent à 4 h UTC pour Varonis
-et à 20 h UTC pour Qualys).
+**Qui fait quoi** : le RSSI fait tout ce qui passe par le Studio (éditeur SQL) et
+l'application ; la DSI fait ce qui demande l'accès au serveur (secrets, fichiers des
+fonctions, redémarrage, reprise de l'historique, image du site).
 
-Notations :
+| Étape | Qui | Quoi |
+|---|---|---|
+| 0 | Réseau | Ouverture des flux (demande déjà envoyée) |
+| 1 | RSSI | Test du flux Qualys depuis la base |
+| 2 | RSSI | Arrêt des calculs sur l'instance actuelle |
+| 3 | RSSI | Migrations sur la base interne |
+| 4 | DSI | Secrets, fonctions, reprise de l'historique, site |
+| 5 | RSSI | Planification des calculs de nuit |
+| 6 | RSSI | Profils et vérifications |
+| 7 | RSSI / DSI | Retour arrière éventuel, puis arrêt de l'instance actuelle |
 
-- *instance actuelle* : le Supabase où Varonis et Qualys tournent aujourd'hui ;
-- *base interne* : le conteneur PostgreSQL du Supabase interne (`supabase-db` dans la suite,
-  à adapter au nom réel : `docker ps --format '{{.Names}}'`) ;
-- *fonctions* : le conteneur des Edge Functions (`supabase-edge-functions`).
+Les étapes 2 à 5 se font d'une traite, en journée (les calculs démarrent à 4 h UTC pour
+Varonis et à 20 h UTC pour Qualys).
 
 ---
 
-## 0. Ouverture des flux réseau (équipe réseau)
+## 0. Ouverture des flux (équipe réseau)
 
-Trois flux sortants, depuis le **serveur du Supabase interne**, tous en **HTTPS 443** :
+Depuis le serveur du Supabase interne, en HTTPS 443 : tenant Varonis (`<tenant>.varonis.io`),
+`qualysapi.qg2.apps.qualys.eu` et `gateway.qg2.apps.qualys.eu`. Si la sortie passe par un
+proxy, la DSI le déclare aux conteneurs des fonctions et de la base (étape 4).
 
-| Flux | Depuis | Vers | Usage |
-|---|---|---|---|
-| 7 | conteneur des fonctions | tenant Varonis (`<tenant>.varonis.io`, valeur de `VARONIS_BASE_URL`) | alertes et posture des données |
-| 10 | conteneur des fonctions | `gateway.qg2.apps.qualys.eu`, `qualysapi.qg2.apps.qualys.eu` | inventaire CSAM, applications web |
-| 11 | conteneur de la base (`pg_net`) | `qualysapi.qg2.apps.qualys.eu` | lectures longues (actifs, vulnérabilités, conformité) |
-
-Les conteneurs sortent avec l'adresse du serveur : la règle se pose sur le serveur.
-La résolution DNS de ces noms doit fonctionner dans les conteneurs.
-
-**Si la sortie Internet passe par un proxy**, le déclarer aux deux conteneurs dans
-`docker-compose.yml` (variables `HTTPS_PROXY` et `NO_PROXY=kong,localhost,127.0.0.1`) :
-les fonctions (Deno) et `pg_net` (libcurl, dans le conteneur de la base) les lisent au
-démarrage.
-
-**Test du flux 11**, depuis l'éditeur SQL de la base interne (aucun identifiant envoyé) :
+## 1. Tester le flux Qualys depuis la base (RSSI, Studio)
 
 ```sql
+CREATE EXTENSION IF NOT EXISTS pg_net;
 SELECT net.http_get('https://qualysapi.qg2.apps.qualys.eu/msp/about.php');
 -- quelques secondes plus tard :
 SELECT status_code, error_msg FROM net._http_response ORDER BY created DESC LIMIT 1;
 ```
 
-Un code HTTP (401 attendu, sans identifiants) : flux ouvert. `error_msg` renseigné
-(délai dépassé, connexion refusée, nom introuvable) : flux fermé.
+Un code HTTP (401 attendu, sans identifiants) : flux ouvert. `error_msg` renseigné : flux
+fermé, à signaler à l'équipe réseau. Les flux Varonis et Gateway se vérifient à l'étape 6.
 
-Les flux 7 et 10 se vérifient à l'étape 8 (onglets Varonis et Qualys).
-
-## 1. Préparer les secrets
-
-À ranger dans le coffre habituel, jamais dans un ticket ni un message :
-
-| Secret | Valeur |
-|---|---|
-| `VARONIS_BASE_URL` | adresse du tenant Varonis (même valeur qu'aujourd'hui) |
-| `VARONIS_API_KEY` | clé d'API Varonis (lecture seule, sans expiration) |
-| `QUALYS_USERNAME`, `QUALYS_PASSWORD` | compte de service Qualys (lecture seule) |
-| `QUALYS_BASE_URL` | facultatif, par défaut `https://qualysapi.qg2.apps.qualys.eu` |
-| `POSTURE_CRON_SECRET` | **nouvelle** valeur aléatoire longue : `openssl rand -hex 32` |
-
-## 2. Arrêter les calculs sur l'instance actuelle
+## 2. Arrêter les calculs sur l'instance actuelle (RSSI, Studio de l'instance actuelle)
 
 Pour qu'une seule instance interroge Varonis et Qualys (Qualys n'accepte que 2 appels
-simultanés). Dans l'éditeur SQL de l'**instance actuelle**, de préférence quand aucun
-calcul ne tourne (en journée) :
+simultanés). En journée, quand aucun calcul ne tourne :
 
 ```sql
 SELECT cron.unschedule(jobname) FROM cron.job
@@ -75,76 +56,78 @@ SELECT count(*) FROM public.varonis_posture_snapshots WHERE status = 'running';
 SELECT count(*) FROM public.qualys_snapshots WHERE status = 'running';
 ```
 
-L'instance actuelle n'est pas modifiée par ailleurs : elle reste un retour arrière possible
-(étape 9).
+L'instance actuelle n'est pas modifiée par ailleurs : elle reste un retour arrière possible.
 
-## 3. Appliquer les migrations sur la base interne
+## 3. Appliquer les migrations (RSSI, Studio du Supabase interne)
 
-Depuis le dossier du dépôt, sur le serveur, **dans cet ordre** (chaque fichier peut être
-rejoué sans risque) :
+Coller puis exécuter le contenu de chaque fichier de `supabase/migrations/`, **dans cet
+ordre** (chaque fichier peut être rejoué sans risque) :
 
-```bash
-for f in \
-  20261021090000_securisation_acces_donnees \
-  20261023090000_varonis_posture_snapshots \
-  20261027090000_varonis_posture_summary \
-  20261028090000_varonis_posture_lists \
-  20261028100000_varonis_alerts_cache \
-  20261116090000_qualys_snapshots \
-  20261119090000_qualys_vuln_index \
-  20261120090000_qualys_fixed_daily \
-  20261124090000_qualys_details \
-  20261125090000_qualys_details_steps \
-  20261127090000_profils \
-  20261127100000_profils_liste \
-  20261130090000_profils_tables_outils
-do
-  echo "== $f"
-  docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/migrations/$f.sql || break
-done
-```
+1. `20261021090000_securisation_acces_donnees.sql`
+2. `20261023090000_varonis_posture_snapshots.sql`
+3. `20261027090000_varonis_posture_summary.sql`
+4. `20261028090000_varonis_posture_lists.sql`
+5. `20261028100000_varonis_alerts_cache.sql`
+6. `20261116090000_qualys_snapshots.sql`
+7. `20261119090000_qualys_vuln_index.sql`
+8. `20261120090000_qualys_fixed_daily.sql`
+9. `20261124090000_qualys_details.sql`
+10. `20261125090000_qualys_details_steps.sql`
+11. `20261127090000_profils.sql`
+12. `20261127100000_profils_liste.sql`
+13. `20261130090000_profils_tables_outils.sql`
 
-La boucle s'arrête à la première erreur : la corriger avant de continuer.
+En cas d'erreur, s'arrêter et corriger avant de passer au fichier suivant.
 
 > **Profils** : la migration `profils` donne le profil **RSSI à tous les comptes existants**
-> de la base interne (pour ne bloquer personne). Les ajuster à l'étape 7.
+> de la base interne (pour ne bloquer personne). Les ajuster à l'étape 6.
 
-## 4. Reprendre l'historique
+## 4. Partie serveur (DSI)
 
-Depuis un poste ou le serveur qui joint les deux bases (`psql` installé) :
+Prérequis : étape 3 terminée. Le RSSI transmet les valeurs des secrets par le coffre
+habituel (jamais par ticket ni message) :
 
-```bash
-SOURCE_DB_URL="postgresql://postgres:<mot de passe>@<hôte de l'instance actuelle>:5432/postgres" \
-CIBLE_PSQL="docker exec -i supabase-db psql -U postgres -d postgres" \
-./scripts/reprise_historique.sh
-```
+| Secret | Valeur |
+|---|---|
+| `VARONIS_BASE_URL` | adresse du tenant Varonis |
+| `VARONIS_API_KEY` | clé d'API Varonis (lecture seule, sans expiration) |
+| `QUALYS_USERNAME`, `QUALYS_PASSWORD` | compte de service Qualys (lecture seule) |
+| `QUALYS_BASE_URL` | facultatif, par défaut `https://qualysapi.qg2.apps.qualys.eu` |
+| `POSTURE_CRON_SECRET` | valeur aléatoire longue générée par le RSSI (`openssl rand -hex 32`) |
 
-Le script copie les photos Varonis et Qualys terminées, l'index des vulnérabilités, les
-corrections jour par jour, les fiches de vulnérabilités et l'avancement (curseur des
-corrections, dates de conformité). Il ne copie ni les listes nominatives Varonis, ni le
-cache des alertes, ni le détail par actif Qualys : le premier calcul les recrée.
-Tout est écrit en une seule transaction ; le script refuse d'écrire si les tables sont
-déjà remplies.
+1. **Proxy** (seulement si la sortie Internet en passe par un) : déclarer `HTTPS_PROXY` et
+   `NO_PROXY=kong,localhost,127.0.0.1` aux services `functions` et `db` de
+   `docker-compose.yml`.
+2. **Secrets** : les ajouter aux variables du service `functions` de `docker-compose.yml`
+   (comme ceux de BitSight et Cortex).
+3. **Fonctions** : copier les dossiers `bitsight-proxy`, `cortex-proxy`, `qradar-proxy`,
+   `process-file`, `varonis-proxy` et `qualys-proxy` de `supabase/functions/` dans
+   `volumes/functions/` (les quatre premiers sont des mises à jour : ils vérifient désormais
+   le profil), puis `docker compose up -d --force-recreate functions` (et `db` si l'étape 1
+   a été faite).
+4. **Reprise de l'historique**, depuis le dépôt, sur une machine qui joint les deux bases :
 
-## 5. Déployer les fonctions
+   ```bash
+   SOURCE_DB_URL="postgresql://postgres:<mot de passe>@<hôte de l'instance actuelle>:5432/postgres" \
+   CIBLE_PSQL="docker exec -i supabase-db psql -U postgres -d postgres" \
+   ./scripts/reprise_historique.sh
+   ```
 
-1. Ajouter les secrets de l'étape 1 aux variables du service `functions` dans
-   `docker-compose.yml` (comme ceux de BitSight et Cortex).
-2. Copier les dossiers suivants de `supabase/functions/` dans `volumes/functions/` sur le
-   serveur (les quatre premiers sont des mises à jour : ils vérifient désormais le profil) :
-   `bitsight-proxy`, `cortex-proxy`, `qradar-proxy`, `process-file`, `varonis-proxy`,
-   `qualys-proxy`.
-3. Recréer le conteneur pour qu'il lise les nouvelles variables :
-   `docker compose up -d --force-recreate functions`.
+   Le script copie les photos Varonis et Qualys terminées, l'index des vulnérabilités, les
+   corrections jour par jour, les fiches de vulnérabilités et l'avancement. Il ne copie ni
+   les listes nominatives Varonis, ni le cache des alertes, ni le détail par actif Qualys.
+   Tout est écrit en une seule transaction ; il refuse d'écrire si les tables sont déjà
+   remplies.
+5. **Site** : déployer la nouvelle image (voir le README, « Build et image Docker »).
+6. **Clé anon** : communiquer au RSSI la clé anon du Supabase interne (`ANON_KEY` du
+   fichier `.env`), nécessaire à l'étape 5 si le Studio ne l'affiche pas.
 
-## 6. Planifier les calculs de nuit
+## 5. Planifier les calculs de nuit (RSSI, Studio du Supabase interne)
 
-Dans l'éditeur SQL de la base interne :
-
-1. `supabase/sql/planification_posture_varonis.sql` en remplaçant :
+1. Exécuter `supabase/sql/planification_posture_varonis.sql` en remplaçant :
    - l'URL par `http://kong:8000/functions/v1/varonis-proxy` ;
-   - la clé anon par celle du Supabase interne (`ANON_KEY` du fichier `.env`) ;
-   - le secret par la valeur de `POSTURE_CRON_SECRET` de l'étape 1.
+   - la clé anon par celle du Supabase interne ;
+   - le secret par la valeur de `POSTURE_CRON_SECRET`.
 2. Puis `supabase/sql/planification_qualys.sql` (il réutilise la clé anon et le secret
    rangés à l'étape précédente) avec l'URL `http://kong:8000/functions/v1/qualys-proxy`.
 
@@ -155,39 +138,30 @@ SELECT jobname, schedule FROM cron.job ORDER BY jobname;
 -- quatre tâches : qualys-avance, qualys-nuit (0 20 * * *), varonis-posture-avance, varonis-posture-nuit (0 4 * * *)
 ```
 
-## 7. Site et profils
+## 6. Profils et vérifications (RSSI, application)
 
-1. Reconstruire et déployer l'image du site (voir le README, « Build et image Docker »).
-2. Se connecter avec un compte RSSI, aller dans **Paramètres → Utilisateurs et profils**
-   et attribuer à chacun son profil :
-   - **RSSI** : tout voir, tout modifier, gérer les profils ;
-   - **Équipe SSI** : tout voir, en lecture seule ;
-   - **DSI** : Monitoring SI et Rapports, en lecture seule ;
-   - **Audit interne** : tout sauf Monitoring SI et Rapports, en lecture seule.
+1. **Paramètres → Utilisateurs et profils** : attribuer à chacun son profil (RSSI, équipe
+   SSI, DSI, audit interne).
+2. **Onglet Varonis** : les alertes s'affichent (quelques minutes au premier passage) : le
+   flux Varonis est ouvert. La posture affiche la dernière photo reprise ; l'inventaire des
+   comptes revient après le premier calcul de nuit.
+3. **Onglet Qualys** : la dernière photo reprise s'affiche, sans le détail par actif
+   (« disponible après le prochain calcul de nuit »).
+4. **Premier calcul** : attendre la nuit, ou le lancer tout de suite dans le Studio :
 
-## 8. Vérifier
+   ```sql
+   SELECT public.call_varonis_posture(true);
+   SELECT public.call_qualys(true);
+   ```
 
-- **Onglet Varonis** : les alertes s'affichent (quelques minutes au premier passage) :
-  le flux 7 est ouvert. La posture affiche la dernière photo reprise ; l'inventaire des
-  comptes revient après le premier calcul de nuit.
-- **Onglet Qualys** : la dernière photo reprise s'affiche, sans le détail par actif
-  (« disponible après le prochain calcul de nuit »).
-- **Premier calcul** : soit attendre la nuit, soit le lancer tout de suite :
+5. **Lendemain** : requêtes de `supabase/sql/controles_planification.sql`. Attendu :
+   Varonis 35 indicateurs terminés, 0 en erreur ; Qualys `done`, détail disponible, sans
+   erreur d'inventaire ni d'applications web (ce qui confirme le flux Gateway).
 
-  ```sql
-  SELECT public.call_varonis_posture(true);
-  SELECT public.call_qualys(true);
-  ```
+## 7. Retour arrière, puis arrêt de l'instance actuelle
 
-- **Lendemain** : requêtes de `supabase/sql/controles_planification.sql`. Attendu :
-  Varonis 35 indicateurs terminés, 0 en erreur ; Qualys `done`, détail disponible, sans
-  `csamerror` ni `waserror` (ce qui confirme le flux 10).
-
-## 9. Retour arrière, puis arrêt de l'instance actuelle
-
-- **Retour arrière** (si l'étape 8 échoue) : sur la base interne, désactiver les quatre
-  tâches (`SELECT cron.unschedule(...)`, comme à l'étape 2) ; sur l'instance actuelle,
-  relancer `planification_posture_varonis.sql` et `planification_qualys.sql`. Les tables
-  copiées sur la base interne peuvent rester : elles ne gênent rien.
+- **Retour arrière** (si l'étape 6 échoue) : dans le Studio du Supabase interne, retirer les
+  quatre tâches (`SELECT cron.unschedule(...)`, comme à l'étape 2) ; dans celui de l'instance
+  actuelle, relancer `planification_posture_varonis.sql` et `planification_qualys.sql`.
 - **Arrêt** (après une à deux semaines sans incident) : supprimer les secrets Varonis et
   Qualys de l'instance actuelle, puis l'instance elle-même.
