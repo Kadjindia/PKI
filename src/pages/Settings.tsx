@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { KeyRound, Palette, UserRound } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useAccess } from "@/hooks/useAccess";
 import UsersAdmin from "@/components/settings/UsersAdmin";
 import { getThemeChoice, setThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { PROFILES } from "@/lib/access";
 
 /** Aperçu miniature d'un thème (bandeaux gris sur fond clair, sombre ou partagé). */
 function ThemePreview({ kind }: { readonly kind: ThemeChoice }) {
@@ -32,89 +32,106 @@ const THEMES: { key: ThemeChoice; label: string; icon: string; sub?: string }[] 
   { key: "system", label: "Système", icon: "💻", sub: "suit le réglage de l'ordinateur" },
 ];
 
-function Section({ icon: Icon, title, sub, children }: {
-  readonly icon: typeof Palette; readonly title: string; readonly sub?: string; readonly children: React.ReactNode;
-}) {
+/** Ligne d'une rubrique : libellé et précision à gauche, valeur ou action à droite. */
+function Row({ label, hint, children }: { readonly label: string; readonly hint?: React.ReactNode; readonly children?: React.ReactNode }) {
   return (
-    <section className="kpi-card space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center shrink-0"><Icon className="w-4.5 h-4.5 text-primary" /></div>
-        <div>
-          <h2 className="font-semibold text-foreground">{title}</h2>
-          {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 py-4 border-b border-border last:border-0">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-foreground">{label}</div>
+        {hint && <div className="text-xs text-muted-foreground mt-0.5 break-all">{hint}</div>}
       </div>
       {children}
-    </section>
-  );
-}
-
-function AccountRow({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 py-3 border-b border-border last:border-0">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="text-sm text-foreground">{children}</span>
     </div>
   );
 }
+
+type SectionKey = "compte" | "apparence" | "utilisateurs";
+const SECTIONS: { key: SectionKey; label: string; icon: string; title: string; sub: string; rssi?: boolean }[] = [
+  { key: "compte", label: "Mon compte", icon: "👤", title: "Mon compte", sub: "Vos droits sont attribués par le RSSI." },
+  { key: "apparence", label: "Apparence", icon: "🎨", title: "Apparence", sub: "Choix mémorisé sur ce poste." },
+  { key: "utilisateurs", label: "Utilisateurs et profils", icon: "👥", title: "Utilisateurs et profils", sub: "Le profil détermine les onglets visibles et le droit de modifier. Un nouveau compte n'a accès à rien tant qu'un profil ne lui est pas attribué.", rssi: true },
+];
 
 export default function Settings() {
   const { user } = useAuth();
   const { role, label, canEdit } = useAccess();
   const [theme, setTheme] = useState<ThemeChoice>(getThemeChoice);
   const choose = (t: ThemeChoice) => { setTheme(t); setThemeChoice(t); };
+  // Rubrique choisie, gardée dans l'adresse (?rubrique=…) : lien direct et retour arrière du navigateur
+  const [params, setParams] = useSearchParams();
+  const sections = SECTIONS.filter((x) => !x.rssi || canEdit);
+  const current = sections.find((x) => x.key === params.get("rubrique")) ?? sections[0];
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Paramètres</h1>
-        <p className="text-muted-foreground mt-1">Votre compte et l&apos;apparence de l&apos;application</p>
-      </div>
-
-      {!role && (
-        <div className="kpi-card border-amber-500/40">
-          <p className="font-medium text-amber-600">Profil en attente</p>
-          <p className="text-sm text-muted-foreground">Votre compte n&apos;a pas encore de profil : demandez au RSSI de vous en attribuer un pour accéder au tableau de bord.</p>
-        </div>
-      )}
-
-      <Section icon={UserRound} title="Mon compte">
-        <div>
-          <AccountRow label="Adresse e-mail">{user?.email ?? "—"}</AccountRow>
-          <AccountRow label="Rôle">
-            <b>{label}</b>{role && !canEdit && <span className="text-muted-foreground"> · lecture seule</span>}
-          </AccountRow>
-          <AccountRow label="Mot de passe">
-            <Link to="/change-password" className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-1.5 rounded-lg border border-border hover:bg-muted">
-              <KeyRound className="w-4 h-4" /> Modifier le mot de passe
-            </Link>
-          </AccountRow>
-        </div>
-      </Section>
-
-      <Section icon={Palette} title="Apparence" sub="Choix mémorisé sur ce poste.">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4" role="radiogroup" aria-label="Thème de l'interface">
-          {THEMES.map((t) => {
-            const active = theme === t.key;
+    <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-6 items-start max-w-6xl">
+      <nav className="kpi-card p-3" aria-label="Rubriques des paramètres">
+        <h1 className="text-xl font-bold text-foreground px-3 pt-2 pb-3">Paramètres</h1>
+        <ul className="space-y-1">
+          {sections.map((x) => {
+            const active = x.key === current.key;
             return (
-              <button
-                key={t.key}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => choose(t.key)}
-                className={`rounded-xl border-2 p-3 text-center transition-colors ${active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40"}`}
-              >
-                <ThemePreview kind={t.key} />
-                <div className={`mt-3 text-sm ${active ? "font-semibold text-primary" : "text-foreground"}`}><span aria-hidden="true">{t.icon}</span> {t.label}</div>
-                {t.sub && <div className="text-xs text-muted-foreground">{t.sub}</div>}
-              </button>
+              <li key={x.key}>
+                <button
+                  type="button"
+                  onClick={() => setParams({ rubrique: x.key }, { replace: true })}
+                  aria-current={active ? "page" : undefined}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${active ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-muted"}`}
+                >
+                  <span aria-hidden="true">{x.icon}</span> {x.label}
+                </button>
+              </li>
             );
           })}
-        </div>
-      </Section>
+        </ul>
+      </nav>
 
-      {canEdit && <UsersAdmin />}
+      <section className="kpi-card p-6 space-y-2">
+        <h2 className="text-lg font-semibold text-foreground">{current.title}</h2>
+        <p className="text-sm text-muted-foreground pb-2">{current.sub}</p>
+
+        {current.key === "compte" && (
+          <div>
+            {!role && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 my-2 text-sm">
+                <b className="text-amber-600">Profil en attente.</b> <span className="text-muted-foreground">Demandez au RSSI de vous en attribuer un pour accéder au tableau de bord.</span>
+              </div>
+            )}
+            <Row label="Adresse e-mail" hint={user?.email ?? "—"} />
+            <Row label="Rôle" hint={role ? PROFILES.find((p) => p.key === role)?.description : "Aucun accès tant qu'un profil n'est pas attribué."}>
+              <span className={`text-xs font-semibold px-3 py-1 rounded-full ${role ? "bg-primary/10 text-primary" : "bg-amber-500/10 text-amber-600"}`}>{label}</span>
+            </Row>
+            <Row label="Mot de passe">
+              <Link to="/change-password" className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-lg border border-border hover:bg-muted">
+                <span aria-hidden="true">🔑</span> Modifier le mot de passe
+              </Link>
+            </Row>
+          </div>
+        )}
+
+        {current.key === "apparence" && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2" role="radiogroup" aria-label="Thème de l'interface">
+            {THEMES.map((t) => {
+              const active = theme === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => choose(t.key)}
+                  className={`rounded-xl border-2 p-3 text-center transition-colors ${active ? "border-primary bg-primary/10" : "border-border hover:border-primary/40"}`}
+                >
+                  <ThemePreview kind={t.key} />
+                  <div className={`mt-3 text-sm ${active ? "font-semibold text-primary" : "text-foreground"}`}><span aria-hidden="true">{t.icon}</span> {t.label}</div>
+                  {t.sub && <div className="text-xs text-muted-foreground">{t.sub}</div>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {current.key === "utilisateurs" && canEdit && <UsersAdmin />}
+      </section>
     </div>
   );
 }

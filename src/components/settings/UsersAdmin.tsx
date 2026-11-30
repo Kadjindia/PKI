@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Users } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/context/AuthContext";
 import { PROFILES, isProfile, type Profile } from "@/lib/access";
@@ -17,7 +17,7 @@ const rpc = (name: string, args?: Record<string, unknown>) => (supabase as any).
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "—");
 const fullName = (u: AppUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || "—";
 
-/** Gestion des profils des utilisateurs (RSSI seulement ; vérifié aussi par la base). */
+/** Gestion des profils des utilisateurs (RSSI seulement ; vérifié aussi par la base). Le titre est donné par la page. */
 export default function UsersAdmin() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -42,17 +42,8 @@ export default function UsersAdmin() {
   const pending = (users.data ?? []).filter((u) => !isProfile(u.role)).length;
 
   return (
-    <div className="kpi-card space-y-4">
-      <div className="flex items-start gap-4">
-        <div className="w-10 h-10 rounded-lg bg-primary/15 flex items-center justify-center shrink-0"><Users className="w-5 h-5 text-primary" /></div>
-        <div>
-          <p className="font-medium text-foreground">Utilisateurs et profils</p>
-          <p className="text-sm text-muted-foreground">
-            Le profil détermine les onglets visibles et le droit de modifier. Un nouveau compte n&apos;a accès à rien tant qu&apos;un profil ne lui est pas attribué.
-            {pending > 0 && <b className="text-amber-600"> {pending} compte{pending > 1 ? "s" : ""} en attente.</b>}
-          </p>
-        </div>
-      </div>
+    <div className="space-y-4">
+      {pending > 0 && <p className="text-sm font-semibold text-amber-600">{pending} compte{pending > 1 ? "s" : ""} en attente de profil.</p>}
 
       <ul className="grid sm:grid-cols-2 gap-2 text-xs">
         {PROFILES.map((p) => <li key={p.key} className="rounded-md border border-border px-3 py-2"><b className="text-foreground">{p.label}</b> <span className="text-muted-foreground">· {p.description}</span></li>)}
