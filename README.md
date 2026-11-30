@@ -87,6 +87,8 @@ docker push infragit-moe.als.lan/ssi/pki-frontend:latest
 
 ## Supabase
 
+> Mise en production de Varonis et Qualys sur le Supabase interne (flux réseau, migrations, reprise de l'historique, fonctions, planification, profils) : voir [`docs/mise-en-production-supabase-interne.md`](docs/mise-en-production-supabase-interne.md).
+
 ### Migrations
 
 Appliquer les fichiers de `supabase/migrations/` dans l'ordre (`supabase db push`, ou éditeur SQL). La migration `20261021090000_securisation_acces_donnees.sql` :
