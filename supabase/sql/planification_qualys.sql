@@ -4,7 +4,7 @@
 -- fonction qualys-proxy).
 --
 -- Deux tâches pg_cron appellent la fonction via pg_net :
---   * chaque nuit à 1 h 00 UTC : démarre une nouvelle photo ;
+--   * chaque soir à 20 h 00 UTC : démarre une nouvelle photo ;
 --   * toutes les 2 minutes : fait avancer la photo en cours (rien à faire = un
 --     simple accès à la base, aucun appel à Qualys).
 --
