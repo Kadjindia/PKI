@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, Minus, Search, ShieldCheck } from "lucide-react";
+import { Check, Info, Loader2, Minus, Search, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/context/AuthContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PROFILES, isProfile, type Profile } from "@/lib/access";
 
 interface AppUser {
@@ -46,62 +47,60 @@ function lastSeen(iso: string | null): string {
 }
 
 /** Droits de chaque profil : ce que l'écran masque et que la base et les fonctions refusent. */
-const RIGHTS: { label: string; who: Profile[] }[] = [
-  { label: "Indicateurs SSI", who: ["rssi", "ssi", "audit"] },
-  { label: "Outils et rapports", who: ["rssi", "ssi", "dsi"] },
-  { label: "Saisie et import", who: ["rssi"] },
-  { label: "Gestion des profils", who: ["rssi"] },
+const RIGHTS: { label: string; hint: string; who: Profile[] }[] = [
+  { label: "Indicateurs SSI", hint: "Dashboard, politiques, PAS & audits, sensibilisation, messagerie, risques", who: ["rssi", "ssi", "audit"] },
+  { label: "Outils et rapports", hint: "Monitoring SI (BitSight, Cortex XSIAM, Varonis, Qualys…) et Rapports", who: ["rssi", "ssi", "dsi"] },
+  { label: "Saisie et import", hint: "Ajout, modification, import de fichiers, suppression", who: ["rssi"] },
+  { label: "Gestion des profils", hint: "Attribution des profils aux comptes", who: ["rssi"] },
 ];
 
-/** Ce que permet chaque profil, en un coup d'œil. */
-function ProfilesGuide() {
+/** Tableau des droits par profil, dans une fenêtre. */
+function ProfilesDialog() {
   return (
-    <div className="space-y-3">
-      <h3 className="text-sm font-semibold text-foreground">Ce que permet chaque profil</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        {PROFILES.map((p) => (
-          <div key={p.key} className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${TONE[p.key].dot}`} aria-hidden="true" />
-              <span className="text-sm font-semibold text-foreground">{p.label}</span>
-            </div>
-            <ul className="space-y-1.5">
-              {RIGHTS.map((r) => {
-                const ok = r.who.includes(p.key);
-                return (
-                  <li key={r.label} className={`flex items-center gap-2 text-xs ${ok ? "text-foreground" : "text-muted-foreground/70"}`}>
-                    {ok ? <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-label="oui" /> : <Minus className="w-3.5 h-3.5 shrink-0" aria-label="non" />}
-                    {r.label}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        <b className="font-medium">Indicateurs SSI</b> : Dashboard, politiques, PAS &amp; audits, sensibilisation, messagerie, risques.{" "}
-        <b className="font-medium">Outils et rapports</b> : Monitoring SI (BitSight, Cortex XSIAM, Varonis, Qualys…) et Rapports. <b className="font-medium">Saisie et import</b> : ajout, modification, import de fichiers, suppression. Sans profil, un compte n&apos;a accès à rien.
-      </p>
-    </div>
-  );
-}
-
-/** Compteur cliquable : filtre la liste sur un profil. */
-function FilterChip({ label, count, tone, active, onClick }: {
-  readonly label: string; readonly count: number; readonly tone?: string; readonly active: boolean; readonly onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all ${active ? "border-primary bg-primary/10 shadow-sm" : "border-border hover:border-primary/40 hover:bg-muted/50"}`}
-    >
-      {tone && <span className={`w-2 h-2 rounded-full ${tone}`} aria-hidden="true" />}
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="ml-1 text-base font-bold text-foreground tabular-nums">{count}</span>
-    </button>
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" className="inline-flex items-center gap-2 h-10 px-3.5 text-sm font-medium rounded-lg border border-border bg-background hover:bg-muted whitespace-nowrap">
+          <Info className="w-4 h-4 text-muted-foreground" /> Droits des profils
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-[760px]">
+        <DialogHeader>
+          <DialogTitle>Droits des profils</DialogTitle>
+          <DialogDescription>Ce que chaque profil peut voir et faire. Les mêmes règles sont appliquées par la base et par les fonctions, pas seulement par l&apos;écran. Sans profil, un compte n&apos;a accès à rien.</DialogDescription>
+        </DialogHeader>
+        <div className="rounded-xl border border-border overflow-hidden">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-muted/40 text-xs text-muted-foreground">
+                <th className="text-left font-medium px-4 py-3">Droit</th>
+                {PROFILES.map((p) => (
+                  <th key={p.key} className="font-medium px-3 py-3 text-center whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${TONE[p.key].dot}`} />{p.label}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {RIGHTS.map((r) => (
+                <tr key={r.label}>
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-foreground">{r.label}</div>
+                    <div className="text-xs text-muted-foreground">{r.hint}</div>
+                  </td>
+                  {PROFILES.map((p) => (
+                    <td key={p.key} className="px-3 py-3 text-center">
+                      {r.who.includes(p.key)
+                        ? <Check className="w-4 h-4 text-emerald-600 inline" aria-label="oui" />
+                        : <Minus className="w-4 h-4 text-muted-foreground/50 inline" aria-label="non" />}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -147,30 +146,44 @@ export default function UsersAdmin() {
   if (users.error) return <p className="text-sm text-destructive py-4">{(users.error as Error).message}</p>;
 
   return (
-    <div className="space-y-6 pt-2">
-      <ProfilesGuide />
-
-      {/* Compteurs, qui servent aussi de filtres */}
-      <div className="flex flex-wrap gap-2">
-        <FilterChip label="Tous" count={counts.all ?? 0} active={filter === "all"} onClick={() => setFilter("all")} />
-        {PROFILES.map((p) => (
-          <FilterChip key={p.key} label={p.label} count={counts[p.key] ?? 0} tone={TONE[p.key].dot} active={filter === p.key} onClick={() => setFilter(filter === p.key ? "all" : p.key)} />
-        ))}
-        {(counts.none ?? 0) > 0 && (
-          <FilterChip label="En attente" count={counts.none} tone={TONE.none.dot} active={filter === "none"} onClick={() => setFilter(filter === "none" ? "all" : "none")} />
-        )}
+    <div className="space-y-4 pt-2">
+      {/* Barre d'outils : recherche, filtre par profil, droits des profils */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            aria-label="Rechercher un utilisateur"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Rechercher un nom ou une adresse e-mail…"
+            className="w-full h-10 pl-10 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40"
+          />
+        </div>
+        <Select value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+          <SelectTrigger aria-label="Filtrer par profil" className="w-[210px] h-10 rounded-lg">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            <SelectItem value="all" className="focus:bg-muted focus:text-foreground">Tous les profils ({counts.all ?? 0})</SelectItem>
+            {PROFILES.map((p) => (
+              <SelectItem key={p.key} value={p.key} className="focus:bg-muted focus:text-foreground">
+                <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${TONE[p.key].dot}`} />{p.label} ({counts[p.key] ?? 0})</span>
+              </SelectItem>
+            ))}
+            <SelectItem value={NONE} className="focus:bg-muted focus:text-foreground">
+              <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${TONE.none.dot}`} />En attente ({counts.none ?? 0})</span>
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <ProfilesDialog />
       </div>
 
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input
-          aria-label="Rechercher un utilisateur"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Rechercher un nom ou une adresse e-mail…"
-          className="w-full pl-10 pr-3 py-2.5 text-sm rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/40"
-        />
-      </div>
+      {(counts.none ?? 0) > 0 && filter !== NONE && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-sm">
+          <span className="text-amber-700 dark:text-amber-400">{counts.none} compte{counts.none > 1 ? "s attendent" : " attend"} un profil et n&apos;{counts.none > 1 ? "ont" : "a"} accès à rien.</span>
+          <button type="button" onClick={() => setFilter(NONE)} className="text-sm font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap">Afficher</button>
+        </div>
+      )}
 
       {error && <p className="text-sm text-destructive rounded-lg bg-destructive/10 px-3 py-2">{error}</p>}
 
