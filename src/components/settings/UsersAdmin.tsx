@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, Search, ShieldCheck } from "lucide-react";
+import { Check, Loader2, Minus, Search, ShieldCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/context/AuthContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -43,6 +43,48 @@ function lastSeen(iso: string | null): string {
   if (days === 1) return "Connecté hier";
   if (days < 30) return `Connecté il y a ${days} jours`;
   return `Connecté le ${new Date(iso).toLocaleDateString("fr-FR")}`;
+}
+
+/** Droits de chaque profil : ce que l'écran masque et que la base et les fonctions refusent. */
+const RIGHTS: { label: string; who: Profile[] }[] = [
+  { label: "Indicateurs SSI", who: ["rssi", "ssi", "audit"] },
+  { label: "Outils et rapports", who: ["rssi", "ssi", "dsi"] },
+  { label: "Saisie et import", who: ["rssi"] },
+  { label: "Gestion des profils", who: ["rssi"] },
+];
+
+/** Ce que permet chaque profil, en un coup d'œil. */
+function ProfilesGuide() {
+  return (
+    <div className="space-y-3">
+      <h3 className="text-sm font-semibold text-foreground">Ce que permet chaque profil</h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        {PROFILES.map((p) => (
+          <div key={p.key} className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <span className={`w-2.5 h-2.5 rounded-full ${TONE[p.key].dot}`} aria-hidden="true" />
+              <span className="text-sm font-semibold text-foreground">{p.label}</span>
+            </div>
+            <ul className="space-y-1.5">
+              {RIGHTS.map((r) => {
+                const ok = r.who.includes(p.key);
+                return (
+                  <li key={r.label} className={`flex items-center gap-2 text-xs ${ok ? "text-foreground" : "text-muted-foreground/70"}`}>
+                    {ok ? <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-label="oui" /> : <Minus className="w-3.5 h-3.5 shrink-0" aria-label="non" />}
+                    {r.label}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        <b className="font-medium">Indicateurs SSI</b> : Dashboard, politiques, PAS &amp; audits, sensibilisation, messagerie, risques.{" "}
+        <b className="font-medium">Outils et rapports</b> : Monitoring SI (BitSight, Cortex XSIAM, Varonis, Qualys…) et Rapports. <b className="font-medium">Saisie et import</b> : ajout, modification, import de fichiers, suppression. Sans profil, un compte n&apos;a accès à rien.
+      </p>
+    </div>
+  );
 }
 
 /** Compteur cliquable : filtre la liste sur un profil. */
@@ -105,7 +147,9 @@ export default function UsersAdmin() {
   if (users.error) return <p className="text-sm text-destructive py-4">{(users.error as Error).message}</p>;
 
   return (
-    <div className="space-y-5 pt-2">
+    <div className="space-y-6 pt-2">
+      <ProfilesGuide />
+
       {/* Compteurs, qui servent aussi de filtres */}
       <div className="flex flex-wrap gap-2">
         <FilterChip label="Tous" count={counts.all ?? 0} active={filter === "all"} onClick={() => setFilter("all")} />
