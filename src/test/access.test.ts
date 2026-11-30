@@ -13,7 +13,7 @@ describe("profils d'accès", () => {
     for (const path of SSI) expect(canSee("dsi", path)).toBe(false);
     expect(homeOf("dsi")).toBe("/monitoring");
   });
-  it("audit interne : l'inverse de la DSI", () => {
+  it("auditeur : l'inverse de la DSI", () => {
     for (const path of SSI) expect(canSee("audit", path)).toBe(true);
     for (const path of TOOLS) expect(canSee("audit", path)).toBe(false);
     expect(homeOf("audit")).toBe("/");

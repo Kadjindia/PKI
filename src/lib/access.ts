@@ -8,7 +8,7 @@ export const PROFILES: { key: Profile; label: string; description: string }[] = 
   { key: "rssi", label: "RSSI", description: "Tout voir et tout modifier ; gestion des profils des utilisateurs." },
   { key: "ssi", label: "Équipe SSI", description: "Tout voir, en lecture seule." },
   { key: "dsi", label: "DSI", description: "Tableaux de bord des outils intégrés (Monitoring SI) et rapports, en lecture seule." },
-  { key: "audit", label: "Audit interne", description: "Tout sauf les tableaux de bord des outils et les rapports, en lecture seule." },
+  { key: "audit", label: "Auditeur", description: "Tout sauf les tableaux de bord des outils et les rapports, en lecture seule." },
 ];
 
 export const profileLabel = (p: string | null | undefined) => PROFILES.find((x) => x.key === p)?.label ?? "En attente";
