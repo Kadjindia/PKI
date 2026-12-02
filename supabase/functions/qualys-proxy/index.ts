@@ -996,7 +996,10 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) return jsonResponse({ error: "Non authentifié" }, 401);
     const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
-    const { data: { user }, error: authError } = await client.auth.getUser();
+    // Jeton de session passé explicitement : selon la version de supabase-js, getUser() sans argument
+    // cherche une session locale (absente dans une fonction) au lieu de l'en-tête Authorization
+    const { data: { user }, error: authError } = await client.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
+    if (authError) console.error("Session refusée par Supabase Auth :", authError.message);
     if (authError || !user) return jsonResponse({ error: "Session invalide" }, 401);
     // Profil : tableaux de bord des outils réservés aux profils RSSI, équipe SSI et DSI
     const { data: role } = await client.rpc("app_role");

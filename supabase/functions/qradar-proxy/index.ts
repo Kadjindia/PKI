@@ -39,7 +39,10 @@ Deno.serve(async (req) => {
       { global: { headers: { Authorization: authHeader } } }
     );
 
-    const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
+    // Jeton de session passé explicitement : selon la version de supabase-js, getUser() sans argument
+    // cherche une session locale (absente dans une fonction) au lieu de l'en-tête Authorization
+    const { data: { user }, error: authError } = await supabaseClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
+    if (authError) console.error("Session refusée par Supabase Auth :", authError.message);
     if (authError || !user) {
       console.error("Erreur Auth Supabase:", authError);
       return new Response(JSON.stringify({ error: "Session invalide" }), { status: 401, headers: corsHeaders });

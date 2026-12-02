@@ -98,7 +98,10 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_ANON_KEY")!,
       { global: { headers: { Authorization: authHeader } } }
     );
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    // Jeton de session passé explicitement : selon la version de supabase-js, getUser() sans argument
+    // cherche une session locale (absente dans une fonction) au lieu de l'en-tête Authorization
+    const { data: { user }, error: authError } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
+    if (authError) console.error("Session refusée par Supabase Auth :", authError.message);
     if (authError || !user) {
       return new Response(
         JSON.stringify({ error: "Session invalide" }),
