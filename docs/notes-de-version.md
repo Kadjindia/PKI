@@ -1,0 +1,104 @@
+# Notes de version · Tableau de bord SSI
+
+Ce qui change pour les utilisateurs à chaque mise en production, de la plus récente à la plus
+ancienne.
+
+> **Tenue du document**
+> - Chaque évolution est ajoutée dans **« En préparation »** au moment où elle est faite.
+> - À la mise en production, cette rubrique devient une version datée. Le numéro de version est
+>   reporté dans `package.json`.
+> - Numérotation : **majeure** pour un changement d'hébergement ou de droits d'accès, **mineure**
+>   pour une nouvelle fonctionnalité, **correctif** pour une correction seule.
+> - Rubriques : Nouveautés, Améliorations, Corrections, Sécurité, Retraits. Une ligne par
+>   changement, en langage courant, du point de vue de l'utilisateur.
+
+---
+
+## En préparation
+
+_Rien pour le moment._
+
+---
+
+## 2.0.0 · 3 décembre 2026 · Mise en production sur le Supabase interne
+
+Varonis et Qualys rejoignent BitSight et Cortex XSIAM sur le Supabase interne, avec des profils
+d'accès.
+
+### Nouveautés
+
+**Varonis, onglet Alertes**
+- Alertes réelles du tenant Varonis, actualisées toutes les 5 minutes.
+- Filtres par période, par gravité, par statut, par menace et par source, combinables entre eux.
+- Verdicts, alertes clôturées, escalades, et lien vers l'alerte dans la console Varonis.
+
+**Varonis, onglet Posture des données**
+- Photo calculée chaque nuit (4 h UTC), par zone : données ouvertes à tous, données sensibles,
+  comptes inactifs, administrateurs inactifs, comptes expirés, propriétaires inactifs ou
+  désactivés.
+- Évolution de chaque indicateur d'une photo à l'autre.
+
+**Varonis, inventaire des comptes**
+- Administrateurs et comptes à privilèges, avec leurs rôles, leurs groupes (groupes sensibles
+  signalés) et leurs applications.
+- Vue par application et export CSV.
+
+**Qualys VMDR**
+- Photo calculée chaque soir (20 h UTC), présentée par axes de gouvernance.
+- Vulnérabilités critiques corrigeables (QDS ≥ 90 avec correctif éditeur), sévérités 3 à 5.
+- Délais de correction comparés à la politique de gestion des correctifs, mois par mois.
+- Conformité (Policy Audit), mise à jour chaque semaine.
+- Obsolescence : produits en fin de vie ou de support, regroupés.
+- Inventaire des actifs (CSAM), Shadow IT et exposition Internet.
+- Sécurité des applications web (WAS).
+- Fiches détaillées par vulnérabilité et par actif, filtres communs à toute la page, export CSV.
+
+**Profils d'accès**
+- Quatre profils :
+  - **RSSI** : tout voir et tout modifier ;
+  - **Équipe SSI** : tout voir, en lecture seule ;
+  - **DSI** : tableaux de bord des outils et rapports, en lecture seule ;
+  - **Auditeur** : tout sauf les tableaux de bord des outils et les rapports, en lecture seule.
+- Les onglets non autorisés sont masqués. Les droits sont aussi contrôlés côté serveur.
+- Un nouveau compte n'a accès à rien tant que le RSSI ne lui a pas attribué de profil.
+
+**Paramètres**
+- Rubrique **Mon compte** : adresse e-mail, profil et modification du mot de passe.
+- Rubrique **Apparence** : thème clair, sombre ou identique au système.
+- Rubrique **Utilisateurs et profils** (RSSI seulement) : attribution des profils, recherche,
+  comptes en attente signalés, tableau des droits de chaque profil.
+- Les initiales de l'utilisateur remplacent son adresse e-mail dans l'en-tête.
+
+### Améliorations
+
+- Les écrans Varonis et Qualys lisent des résultats déjà calculés : affichage immédiat, sans
+  attendre les outils.
+- Les boutons de saisie, d'import et de suppression n'apparaissent que pour le profil RSSI.
+
+### Corrections
+
+- Fonctions des outils : la session de l'utilisateur est de nouveau reconnue avec la version
+  actuelle de Supabase. Cela corrige l'erreur « Session invalide ».
+
+### Sécurité
+
+- Toutes les intégrations sont en lecture seule, avec des comptes de service dédiés.
+- Les clés d'API restent côté serveur et ne sont jamais envoyées au navigateur.
+- La session et le profil sont vérifiés à chaque appel ; les données sont filtrées par profil
+  dans la base.
+- Le code a fait l'objet d'une revue de qualité complète.
+
+### Retraits
+
+- Varonis : le bouton de calcul et le bouton d'actualisation sont retirés ; les calculs sont
+  planifiés.
+- Les données fictives de démonstration BitSight et Cortex sont retirées.
+
+---
+
+## 1.0.0 · Socle
+
+- Tableau de bord des indicateurs SSI, avec import des fichiers sources et historique.
+- Onglets Gouvernance, Sécurité opérationnelle, Sensibilisation, Messagerie et Risques.
+- Monitoring : BitSight et Cortex XSIAM, en production sur le Supabase interne.
+- Connexion par e-mail et mot de passe, réinitialisation du mot de passe.

@@ -2,6 +2,8 @@
 
 Tableau de bord de pilotage de la sécurité des systèmes d'information : indicateurs (KPI), gouvernance, risques, sensibilisation, messagerie et monitoring des outils de sécurité (BitSight, Cortex, QRadar, Varonis…).
 
+Évolutions de chaque version : voir [`docs/notes-de-version.md`](docs/notes-de-version.md).
+
 ## Stack
 
 | Couche | Technologies |
