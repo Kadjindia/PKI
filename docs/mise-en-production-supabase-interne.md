@@ -156,7 +156,7 @@ SELECT jobname, schedule FROM cron.job ORDER BY jobname;
 ## 6. Profils et vérifications (RSSI, application)
 
 1. **Paramètres → Utilisateurs et profils** : attribuer à chacun son profil (RSSI, équipe
-   SSI, DSI, audit interne).
+   SSI, DSI, auditeur).
 2. **Onglet Varonis** : les alertes s'affichent (quelques minutes au premier passage) : le
    flux Varonis est ouvert. La posture affiche la dernière photo reprise ; l'inventaire des
    comptes revient après le premier calcul de nuit.
