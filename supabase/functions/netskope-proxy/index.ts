@@ -3,7 +3,8 @@
 // et ne renvoie que le code HTTP et les NOMS des champs, jamais leurs valeurs.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT");
+// Adresse du tenant acceptée avec ou sans https:// et / final
+const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT")?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
 const NETSKOPE_API_TOKEN = Deno.env.get("NETSKOPE_API_TOKEN");
 
 const corsHeaders = {
