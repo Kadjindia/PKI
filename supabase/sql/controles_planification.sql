@@ -16,3 +16,8 @@ SELECT status, started_at, finished_at, state->>'phase' AS etape, state->>'pages
 -- Varonis : derniers calculs de la posture
 SELECT status, trigger, started_at, finished_at, last_error
   FROM public.varonis_posture_snapshots ORDER BY started_at DESC LIMIT 5;
+
+-- Netskope : état des requêtes du catalogue sur les 3 derniers jours
+SELECT query_key, period_start, status, http_status, left(error, 120) AS erreur, computed_at
+  FROM public.netskope_results WHERE period_start >= current_date - 3
+ ORDER BY period_start DESC, query_key;

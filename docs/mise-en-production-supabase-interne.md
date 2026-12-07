@@ -180,3 +180,28 @@ SELECT jobname, schedule FROM cron.job ORDER BY jobname;
   actuelle, relancer `planification_posture_varonis.sql` et `planification_qualys.sql`.
 - **Arrêt** (après une à deux semaines sans incident) : supprimer les secrets Varonis et
   Qualys de l'instance actuelle, puis l'instance elle-même.
+
+---
+
+## Netskope (ajout ultérieur)
+
+Même répartition que pour Varonis et Qualys : le RSSI passe par le Studio et l'application, la
+DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable est dans la base.
+
+1. **Réseau** : depuis le serveur du Supabase interne vers `<tenant>.goskope.com`, en HTTPS 443.
+2. **Netskope (administrateur du tenant)** : compte de service avec un rôle en **consultation
+   seule** sur les événements (applications, pages, réseau), les alertes et incidents, l'état
+   des clients et l'infrastructure Private Access.
+3. **Migration (RSSI, Studio)** : `supabase/migrations/20261208090000_netskope.sql`.
+4. **DSI** : copier `supabase/functions/netskope-proxy` dans `volumes/functions/`, ajouter
+   `NETSKOPE_TENANT` (`<tenant>.goskope.com`) et `NETSKOPE_API_TOKEN` (transmis par le coffre)
+   aux variables du service `functions`, puis `docker compose up -d --force-recreate functions`.
+   `POSTURE_CRON_SECRET` y est déjà.
+5. **Site (RSSI puis DSI)** : nouvelle image, comme à l'étape 4, puis pull.
+6. **Diagnostic (RSSI)** : onglet Netskope avec `?diag=1`, **Tester l'accès**. Ajuster si
+   besoin les requêtes de la table `netskope_queries` dans le Studio (champs, filtres), en les
+   vérifiant avec **Essayer**.
+7. **Planification (RSSI, Studio)** : `supabase/sql/planification_netskope.sql` avec l'URL
+   `http://kong:8000/functions/v1/netskope-proxy`, puis `SELECT public.call_netskope();` pour
+   un premier calcul. Contrôle le lendemain : requête Netskope de
+   `supabase/sql/controles_planification.sql`.
