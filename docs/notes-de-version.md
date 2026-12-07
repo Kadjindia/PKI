@@ -16,7 +16,11 @@ ancienne.
 
 ## En préparation
 
-_Rien pour le moment._
+### Nouveautés
+
+- Netskope : outil de diagnostic de l'accès à l'API, réservé au RSSI (onglet Netskope,
+  adresse terminée par `?diag=1`). Il vérifie, en lecture seule, ce que le compte de service
+  permet de lire, sans afficher aucune donnée.
 
 ---
 
