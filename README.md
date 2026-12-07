@@ -68,7 +68,7 @@ npm run dev             # http://localhost:8080
 | `bitsight-proxy` | `BITSIGHT_TOKEN`, `BITSIGHT_COMPANY_GUID` |
 | `varonis-proxy` | `VARONIS_BASE_URL`, `VARONIS_API_KEY`, `POSTURE_CRON_SECRET` (secret partagé avec la tâche planifiée, ex. `openssl rand -hex 32`) |
 | `qualys-proxy` | `QUALYS_USERNAME`, `QUALYS_PASSWORD` (compte d'API Qualys en lecture seule, rôle Reader), `QUALYS_BASE_URL` (facultatif, par défaut `https://qualysapi.qg2.apps.qualys.eu`), `POSTURE_CRON_SECRET` (le même que pour Varonis) |
-| `netskope-proxy` | `NETSKOPE_TENANT` (`<tenant>.goskope.com`, sans `https://`), `NETSKOPE_API_TOKEN` (jeton du compte de service Netskope, rôle en lecture seule) |
+| `netskope-proxy` | `NETSKOPE_TENANT` (`<tenant>.goskope.com`, sans `https://`), `NETSKOPE_API_TOKEN` (jeton du compte de service Netskope, rôle en lecture seule), `POSTURE_CRON_SECRET` (le même que pour Varonis) |
 | toutes | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (fournis automatiquement par Supabase) |
 
 ## Build et image Docker

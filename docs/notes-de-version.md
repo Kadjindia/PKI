@@ -18,9 +18,13 @@ ancienne.
 
 ### Nouveautés
 
-- Netskope : outil de diagnostic de l'accès à l'API, réservé au RSSI (onglet Netskope,
-  adresse terminée par `?diag=1`). Il vérifie, en lecture seule, ce que le compte de service
-  permet de lire, sans afficher aucune donnée.
+- Netskope : tableau de bord de pilotage en 5 axes (surface d'attaque et Shadow IT, fuites de
+  données, IA générative, culture cyber, couverture des postes), avec 6 indicateurs de synthèse
+  et leur évolution mensuelle. Calcul chaque matin à 5 h 30 UTC, données agrégées uniquement.
+- Netskope : les requêtes sont rangées dans un catalogue en base, réglable depuis le Studio sans
+  redéployer la fonction.
+- Netskope : outil de diagnostic réservé au RSSI (onglet Netskope, adresse terminée par
+  `?diag=1`) : test des accès en lecture seule et essai des requêtes du catalogue.
 
 ---
 
