@@ -32,7 +32,9 @@ const ENDPOINT_RE = /^(events\/datasearch\/(application|page|alert|incident|netw
 const PARAM_NAMES = ["query", "fields", "groupbys", "orderby", "limit", "offset"];
 const MAX_ROWS = 200;
 const DAY = 86_400_000;
-const CRON_BUDGET_MS = 100_000;
+// Budget du calcul planifié : un appel lancé juste avant la limite (30 s au plus, sans nouvelle
+// tentative) reste sous le temps maximal d'une fonction.
+const CRON_BUDGET_MS = 60_000;
 const BACKFILL_DAYS = 7;
 const KEEP_DAYS = 400;
 
@@ -61,7 +63,7 @@ function rowsOf(body: unknown): Record<string, unknown>[] {
   return [];
 }
 
-async function callNetskope(endpoint: string, params: Record<string, unknown>, from: Date, to: Date): Promise<Call> {
+async function callNetskope(endpoint: string, params: Record<string, unknown>, from: Date, to: Date, retry = true): Promise<Call> {
   const url = new URL(`https://${NETSKOPE_TENANT}/api/v2/${endpoint}`);
   for (const name of PARAM_NAMES) {
     const v = params[name];
@@ -72,14 +74,15 @@ async function callNetskope(endpoint: string, params: Record<string, unknown>, f
     url.searchParams.set("end_time", String(Math.floor(to.getTime() / 1000)));
   }
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const attempts = retry ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       const res = await fetch(url, {
         headers: { "Netskope-Api-Token": NETSKOPE_API_TOKEN!, Accept: "application/json" },
         signal: AbortSignal.timeout(30_000),
       });
       const text = await res.text();
-      if ((res.status === 429 || res.status >= 500) && attempt === 0) {
+      if ((res.status === 429 || res.status >= 500) && attempt < attempts - 1) {
         await new Promise((r) => setTimeout(r, 3000));
         continue;
       }
@@ -88,7 +91,7 @@ async function callNetskope(endpoint: string, params: Record<string, unknown>, f
       const rows = rowsOf(body);
       return { status: res.status, rows: rows.slice(0, MAX_ROWS), total: rows.length, error: res.ok ? null : text.slice(0, 300) };
     } catch (e) {
-      if (attempt === 0) continue;
+      if (attempt < attempts - 1) continue;
       return { status: 0, rows: [], total: 0, error: e instanceof Error ? e.message : String(e) };
     }
   }
@@ -190,7 +193,8 @@ async function cron(admin: Admin) {
   for (const { q, start } of todo) {
     if (Date.now() - started > CRON_BUDGET_MS) break;
     const [from, to] = bounds(q.period, start);
-    const c = await callNetskope(q.endpoint, q.params, from, to);
+    // Sans nouvelle tentative : une période en erreur est reprise au passage suivant
+    const c = await callNetskope(q.endpoint, q.params, from, to, false);
     const ok = c.status >= 200 && c.status < 300;
     await admin.from("netskope_results").upsert({
       query_key: q.key,
