@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  AXES, COMEX, availableMonths, formatValue, indicator, share, trend,
+  AXES, COMEX, abandonRate, availableMonths, displayLabel, formatValue, indicator, share, trend,
   type Indicator, type NsQuery, type NsResult,
 } from "@/lib/netskope";
 
@@ -67,7 +67,12 @@ function ComexCard({ def, query, results, month }: {
   let main: React.ReactNode = "—";
   let sub: React.ReactNode = <span className="text-xs text-muted-foreground">source indisponible</span>;
   if (ind.state === "ok") {
-    if (def.kind === "share") {
+    if (def.kind === "abandon") {
+      const now = abandonRate(ind.top);
+      main = now === null ? "—" : `${now.toLocaleString("fr-FR")} %`;
+      const warned = ind.top?.find((t) => t.label === "useralert")?.value ?? 0;
+      sub = <span className="text-xs text-muted-foreground">sur {formatValue(warned)} avertissements</span>;
+    } else if (def.kind === "share") {
       const now = share(ind.top, def.pattern);
       main = now === null ? "—" : `${now} %`;
       sub = <span className="text-xs text-muted-foreground">sur {formatValue(ind.value)} au total</span>;
@@ -90,6 +95,8 @@ function ComexCard({ def, query, results, month }: {
 
 function QueryFigure({ query, results, month }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string }) {
   const ind = indicator(query, results, month);
+  const unqualified = query.key === "dlp_incident_verdicts" && ind.state === "ok" && !!ind.top?.length
+    && ind.top.every((t) => t.label === "new");
   return (
     <div className="rounded-lg border border-border p-4 space-y-2">
       <p className="text-sm font-semibold text-foreground">{query.label}</p>
@@ -105,12 +112,19 @@ function QueryFigure({ query, results, month }: { readonly query: NsQuery; reado
           <ul className="space-y-1">
             {ind.top.slice(0, 10).map((t) => (
               <li key={t.label} className="flex justify-between gap-3 text-sm">
-                <span className="truncate">{t.label}</span>
-                <span className="font-medium tabular-nums">{formatValue(t.value)}</span>
+                <span className="truncate">{displayLabel(query.display.label, t.label)}</span>
+                <span className="font-medium tabular-nums">{formatValue(t.value, query.display.unit)}</span>
               </li>
             ))}
+            <li className="flex justify-between gap-3 border-t border-border pt-1 text-xs text-muted-foreground">
+              <span>Total</span>
+              <span className="flex items-center gap-2 tabular-nums">{formatValue(ind.value, query.display.unit)} <Trend value={ind.value} previous={ind.previous} /></span>
+            </li>
           </ul>
         )
+      )}
+      {unqualified && (
+        <p className="text-xs text-amber-600">Incidents non qualifiés dans Netskope : taux de faux positifs non calculable.</p>
       )}
     </div>
   );

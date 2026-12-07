@@ -25,6 +25,17 @@ ancienne.
   redéployer la fonction.
 - Netskope : outil de diagnostic réservé au RSSI (onglet Netskope, adresse terminée par
   `?diag=1`) : test des accès en lecture seule et essai des requêtes du catalogue.
+- Netskope : catalogue calé sur le tenant (noms de champs, valeurs et syntaxe vérifiés). Nouvel
+  indicateur « identifiants compromis » ; taux d'abandon après avertissement calculé comme
+  1 − (poursuivi + contourné) / avertis.
+
+### Limites connues
+
+- Netskope : pas de découpage par direction (champ `organization_unit` vide sur le tenant).
+- Netskope : taux de faux positifs DLP non calculable tant que les incidents ne sont pas
+  qualifiés dans Netskope (tous au statut « new »).
+- Netskope : Top 5 Shadow IT établi sur la confiance faible (CCI « poor » et « low »), le
+  marquage « application non validée » n'étant pas utilisé.
 
 ---
 
