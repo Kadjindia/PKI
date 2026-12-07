@@ -36,6 +36,14 @@ const toNumber = (v: unknown): number | null => {
   return null;
 };
 
+/** Remonte les clés de regroupement ({"_id": {"app": "X"}, "total": 3}) au premier niveau. */
+export function flattenRow(row: Record<string, unknown>): Record<string, unknown> {
+  const id = row._id;
+  if (!id || typeof id !== "object" || Array.isArray(id)) return row;
+  const { _id: _ignored, ...rest } = row;
+  return { ...(id as Record<string, unknown>), ...rest };
+}
+
 /** Valeur numérique d'une ligne : le champ demandé, sinon le premier champ numérique hors libellé. */
 export function rowValue(row: Record<string, unknown>, field?: string, labelField?: string): number {
   if (field && field in row) return toNumber(row[field]) ?? 0;
@@ -69,12 +77,13 @@ export function monthFigure(q: NsQuery, results: NsResult[], month: string): { v
     return { value: used.reduce((s, r) => s + (r.result?.total ?? 0), 0), top: null };
   }
   if (q.display.shape === "value") {
-    const value = used.reduce((s, r) => s + (r.result!.rows[0] ? rowValue(r.result!.rows[0], q.display.value) : 0), 0);
+    const value = used.reduce((s, r) => s + (r.result!.rows[0] ? rowValue(flattenRow(r.result!.rows[0]), q.display.value) : 0), 0);
     return { value, top: null };
   }
   const byLabel = new Map<string, number>();
   for (const r of used) {
-    for (const row of r.result!.rows) {
+    for (const raw of r.result!.rows) {
+      const row = flattenRow(raw);
       const label = String(row[q.display.label ?? ""] ?? "—");
       byLabel.set(label, (byLabel.get(label) ?? 0) + rowValue(row, q.display.value, q.display.label));
     }
@@ -109,6 +118,28 @@ export function share(top: TopEntry[] | null, pattern: RegExp): number | null {
   return Math.round((top.filter((t) => pattern.test(t.label)).reduce((s, t) => s + t.value, 0) / total) * 100);
 }
 
+/** Taux d'abandon (en %) après avertissement : 1 − (proceed + bypass) / useralert. */
+export function abandonRate(top: TopEntry[] | null): number | null {
+  if (!top) return null;
+  const get = (l: string) => top.find((t) => t.label.toLowerCase() === l)?.value ?? 0;
+  const warned = get("useralert");
+  if (warned === 0) return null;
+  const went = get("proceed") + get("bypass");
+  return Math.max(0, Math.round((1 - went / warned) * 10000) / 100);
+}
+
+const LABELS: Record<string, Record<string, string>> = {
+  ccl: { poor: "Faible", low: "Bas", medium: "Moyen", high: "Élevé", excellent: "Excellent", unknown: "Inconnu", "": "Non évalué" },
+  user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
+  action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
+  status: { new: "Nouveau (non traité)" },
+};
+
+/** Libellé lisible d'une valeur Netskope, selon le champ de regroupement. */
+export function displayLabel(field: string | undefined, value: string): string {
+  return (field && LABELS[field]?.[value]) ?? (value === "" ? "—" : value);
+}
+
 /** Évolution en % par rapport au mois précédent (null si non calculable). */
 export function trend(value: number, previous: number | null): number | null {
   if (previous === null || previous === 0) return null;
@@ -127,10 +158,10 @@ export const formatValue = (n: number, unit?: string) => (unit === "bytes" ? for
 
 /** Indicateurs de synthèse pour la direction : chacun tiré d'une requête du catalogue. */
 export const COMEX = [
-  { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /enabled|active|connected|up/i, target: "> 98 %", goodWhenUp: true },
+  { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^1$/, target: "> 98 %", goodWhenUp: true },
   { key: "shadow_risky_volume", title: "Shadow IT à risque", hint: "Volume envoyé vers des applications à confiance faible", kind: "value" as const, target: "En baisse", goodWhenUp: false },
-  { key: "genai_users", title: "IA générative", hint: "Utilisateurs, cumulés par application", kind: "value" as const, target: "Sur l'outil validé", goodWhenUp: null },
+  { key: "genai_users", title: "IA générative", hint: "Activités vers les outils d'IA générative", kind: "value" as const, target: "Sur l'outil validé", goodWhenUp: null },
   { key: "dlp_by_channel", title: "Fuites bloquées", hint: "Envois de données sensibles bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
-  { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares et sites malveillants bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
-  { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des utilisateurs qui renoncent à l'action risquée", kind: "share" as const, pattern: /cancel|abort|stop|block/i, target: "En hausse", goodWhenUp: true },
+  { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares, sites malveillants et intrusions bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
+  { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des avertissements après lesquels l'utilisateur renonce", kind: "abandon" as const, target: "En hausse", goodWhenUp: true },
 ];

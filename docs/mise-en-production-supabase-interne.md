@@ -200,7 +200,9 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
 5. **Site (RSSI puis DSI)** : nouvelle image, comme à l'étape 4, puis pull.
 6. **Diagnostic (RSSI)** : onglet Netskope avec `?diag=1`, **Tester l'accès**. Ajuster si
    besoin les requêtes de la table `netskope_queries` dans le Studio (champs, filtres), en les
-   vérifiant avec **Essayer**.
+   vérifiant avec **Essayer**. Syntaxe validée : compteur `champ,total:count(_id)` avec
+   `groupbys=champ`, somme `champ,octets:sum(client_bytes)`, filtre `ccl in ['poor','low']`.
+   À vérifier en priorité : le filtre IA générative `appcategory eq 'Generative AI'`.
 7. **Planification (RSSI, Studio)** : `supabase/sql/planification_netskope.sql` avec l'URL
    `http://kong:8000/functions/v1/netskope-proxy`, puis `SELECT public.call_netskope();` pour
    un premier calcul. Contrôle le lendemain : requête Netskope de

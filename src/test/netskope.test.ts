@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { abandonRate, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -50,5 +50,29 @@ describe("netskope", () => {
     expect(previousMonth("2026-01")).toBe("2025-12");
     expect(availableMonths([day("v", "2026-10-05", []), day("v", "2026-11-05", []), day("v", "2026-12-01", [], "error")])).toEqual(["2026-11", "2026-10"]);
     expect(formatBytes(1536)).toBe("1,5 Ko");
+  });
+
+  it("aplatit le format Netskope {_id, total}", () => {
+    expect(flattenRow({ _id: { action: "bypass" }, total: 301 })).toEqual({ action: "bypass", total: 301 });
+    const q: NsQuery = { key: "k", axis: "coaching", label: "", period: "day", display: { shape: "top", label: "action", value: "total", agg: "sum" }, enabled: true };
+    const res = [
+      day("k", "2026-11-01", [{ _id: { action: "useralert" }, total: 1000 }, { _id: { action: "proceed" }, total: 40 }, { _id: { action: "bypass" }, total: 10 }]),
+      day("k", "2026-11-02", [{ _id: { action: "useralert" }, total: 1000 }]),
+    ];
+    const f = monthFigure(q, res, "2026-11");
+    expect(f?.top?.[0]).toEqual({ label: "useralert", value: 2000 });
+    expect(abandonRate(f!.top)).toBe(97.5);
+  });
+
+  it("part des postes actifs (user_status = 1)", () => {
+    const q: NsQuery = { key: "c", axis: "hygiene", label: "", period: "day", display: { shape: "top", label: "user_status", value: "total", agg: "last" }, enabled: true };
+    const res = [day("c", "2026-11-30", [{ _id: { user_status: 1 }, total: 90 }, { _id: { user_status: 0 }, total: 5 }, { _id: { user_status: "" }, total: 5 }])];
+    expect(share(monthFigure(q, res, "2026-11")!.top, /^1$/)).toBe(90);
+    expect(displayLabel("user_status", "1")).toBe("Actif");
+    expect(displayLabel("app", "Slack")).toBe("Slack");
+  });
+
+  it("taux d'abandon indisponible sans avertissement", () => {
+    expect(abandonRate([{ label: "allow", value: 3 }])).toBeNull();
   });
 });
