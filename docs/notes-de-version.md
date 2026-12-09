@@ -28,10 +28,15 @@ ancienne.
 - Netskope : catalogue calé sur le tenant (noms de champs, valeurs et syntaxe vérifiés). Nouvel
   indicateur « identifiants compromis » ; taux d'abandon après avertissement calculé comme
   1 − (poursuivi + contourné) / avertis.
+- Netskope : indicateurs par domaine, à partir de la base RH importée par le RSSI (onglet
+  Netskope). Filtre « Périmètre » et tableau de comparaison des domaines (totaux et valeurs pour
+  100 utilisateurs actifs), avec le taux d'activité rattachée. Seules l'empreinte de l'e-mail
+  (calculée dans le navigateur) et le domaine sont stockés ; seuls des totaux par domaine sont
+  enregistrés.
 
 ### Limites connues
 
-- Netskope : pas de découpage par direction (champ `organization_unit` vide sur le tenant).
+- Netskope : l'état des postes et Private Access ne sont pas découpés par domaine.
 - Netskope : taux de faux positifs DLP non calculable tant que les incidents ne sont pas
   qualifiés dans Netskope (tous au statut « new »).
 - Netskope : Top 5 Shadow IT établi sur la confiance faible (CCI « poor » et « low »), le

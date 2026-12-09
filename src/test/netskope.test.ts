@@ -76,3 +76,47 @@ describe("netskope", () => {
     expect(abandonRate([{ label: "allow", value: 3 }])).toBeNull();
   });
 });
+
+import { splitByDomain, rollupMonth, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
+import { domainIndicator, domainList, domainUsers, perHundred, type DomainData } from "@/lib/netskope";
+
+describe("netskope par domaine", () => {
+  const rows = [
+    { _id: { user: "A@corp.fr", app: "X" }, total: 10 },
+    { _id: { user: "b@corp.fr", app: "X" }, total: 5 },
+    { _id: { user: "b@corp.fr", app: "Y" }, total: 1 },
+    { _id: { user: "inconnu@ext.com", app: "X" }, total: 4 },
+  ];
+  const dir: Record<string, string> = { "a@corp.fr": "Finance", "b@corp.fr": "RH" };
+
+  it("ramène les lignes par utilisateur à des totaux par domaine, sans utilisateur", () => {
+    const s = splitByDomain(rows, (u) => dir[u]);
+    expect(s.byDomain.Finance).toEqual({ rows: [{ app: "X", total: 10 }], users: 1 });
+    expect(s.byDomain.RH.rows).toEqual([{ app: "X", total: 5 }, { app: "Y", total: 1 }]);
+    expect(s.byDomain[SPLIT_UNMATCHED].users).toBe(1);
+    expect(s.matchRate).toBe(0.8);
+    expect(JSON.stringify(s)).not.toContain("@");
+  });
+
+  it("additionne les jours d'un mois par domaine", () => {
+    const day = (d: string) => ({ period_start: d, match_rate: 1, by_domain: splitByDomain(rows, (u) => dir[u]).byDomain });
+    const r = rollupMonth([day("2026-12-01"), day("2026-12-02")], { label: "app", value: "total", agg: "sum" });
+    expect(r.RH).toEqual({ value: 12, top: [{ label: "X", value: 10 }, { label: "Y", value: 2 }], users: 1 });
+  });
+
+  it("indicateur, liste et ratio par domaine côté écran", () => {
+    const data: DomainData = {
+      month: "2026-12", previous: "2026-11", matchRate: 0.9,
+      figures: {
+        "2026-12": { q: { RH: { value: 12, top: [], users: 40 }, [SPLIT_UNMATCHED]: { value: 1, top: [], users: 2 }, Achats: { value: 3, top: [], users: 10 } } },
+        "2026-11": { q: { RH: { value: 6, top: [], users: 40 } } },
+      },
+    };
+    expect(domainList(data)).toEqual(["Achats", "RH", SPLIT_UNMATCHED]);
+    expect(domainIndicator(data, "q", "RH")).toMatchObject({ state: "ok", value: 12, previous: 6 });
+    expect(domainIndicator(data, "q", "Inconnu")).toEqual({ state: "missing" });
+    expect(domainUsers(data, "RH")).toBe(40);
+    expect(perHundred(12, 40)).toBe(30);
+    expect(perHundred(1, 0)).toBeNull();
+  });
+});

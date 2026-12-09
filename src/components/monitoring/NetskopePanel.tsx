@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { ArrowDownRight, ArrowUpRight, Cloud, Copy, Loader2, Minus, Play, Stethoscope } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Cloud, Copy, Loader2, Minus, Play, Stethoscope, Upload, Users } from "lucide-react";
+import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -11,8 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  AXES, COMEX, abandonRate, availableMonths, displayLabel, formatValue, indicator, share, trend,
-  type Indicator, type NsQuery, type NsResult,
+  AXES, COMEX, UNMATCHED, abandonRate, availableMonths, displayLabel, domainIndicator, domainList, domainUsers,
+  formatValue, indicator, perHundred, share, trend,
+  type DomainData, type Indicator, type NsQuery, type NsResult,
 } from "@/lib/netskope";
 
 // ---------------------------------------------------------------------------
@@ -51,8 +53,17 @@ function Trend({ value, previous, goodWhenUp }: { readonly value: number; readon
   return <span className={`text-xs inline-flex items-center gap-0.5 ${tone}`}><Icon className="w-3 h-3" />{t > 0 ? "+" : ""}{t} % vs mois précédent</span>;
 }
 
-function Unavailable({ ind }: { readonly ind: Exclude<Indicator, { state: "ok" }> }) {
-  if (ind.state === "missing") return <p className="text-sm text-muted-foreground">Pas encore de données pour ce mois.</p>;
+/** Périmètre affiché : tous les domaines (« all ») ou un domaine du référentiel RH. */
+interface Scope { domain: string; data: DomainData | undefined }
+
+function scopedIndicator(query: NsQuery, results: NsResult[], month: string, scope: Scope): Indicator {
+  return scope.domain === "all" ? indicator(query, results, month) : domainIndicator(scope.data, query.key, scope.domain);
+}
+
+function Unavailable({ ind, scoped }: { readonly ind: Exclude<Indicator, { state: "ok" }>; readonly scoped?: boolean }) {
+  if (ind.state === "missing") {
+    return <p className="text-sm text-muted-foreground">{scoped ? "Pas de données pour ce domaine (ou indicateur non découpé par domaine)." : "Pas encore de données pour ce mois."}</p>;
+  }
   let reason = "erreur de la source";
   if (ind.httpStatus === 401 || ind.httpStatus === 403) reason = "droit manquant sur le compte de service Netskope";
   else if (ind.httpStatus === 404) reason = "source absente de ce tenant";
@@ -60,10 +71,10 @@ function Unavailable({ ind }: { readonly ind: Exclude<Indicator, { state: "ok" }
   return <p className="text-sm text-amber-600">Source indisponible : {reason}{ind.httpStatus ? ` (${ind.httpStatus})` : ""}.</p>;
 }
 
-function ComexCard({ def, query, results, month }: {
-  readonly def: (typeof COMEX)[number]; readonly query: NsQuery | undefined; readonly results: NsResult[]; readonly month: string;
+function ComexCard({ def, query, results, month, scope }: {
+  readonly def: (typeof COMEX)[number]; readonly query: NsQuery | undefined; readonly results: NsResult[]; readonly month: string; readonly scope: Scope;
 }) {
-  const ind: Indicator = query ? indicator(query, results, month) : { state: "missing" };
+  const ind: Indicator = query ? scopedIndicator(query, results, month, scope) : { state: "missing" };
   let main: React.ReactNode = "—";
   let sub: React.ReactNode = <span className="text-xs text-muted-foreground">source indisponible</span>;
   if (ind.state === "ok") {
@@ -93,14 +104,14 @@ function ComexCard({ def, query, results, month }: {
   );
 }
 
-function QueryFigure({ query, results, month }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string }) {
-  const ind = indicator(query, results, month);
+function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
+  const ind = scopedIndicator(query, results, month, scope);
   const unqualified = query.key === "dlp_incident_verdicts" && ind.state === "ok" && !!ind.top?.length
     && ind.top.every((t) => t.label === "new");
   return (
     <div className="rounded-lg border border-border p-4 space-y-2">
       <p className="text-sm font-semibold text-foreground">{query.label}</p>
-      {ind.state !== "ok" && <Unavailable ind={ind} />}
+      {ind.state !== "ok" && <Unavailable ind={ind} scoped={scope.domain !== "all"} />}
       {ind.state === "ok" && !ind.top && (
         <div className="flex items-baseline gap-3">
           <span className="text-xl font-bold">{formatValue(ind.value, query.display.unit)}</span>
@@ -227,6 +238,192 @@ function NetskopeDiagnostic({ queries }: { readonly queries: NsQuery[] }) {
 }
 
 // ---------------------------------------------------------------------------
+// Comparaison des domaines
+// ---------------------------------------------------------------------------
+
+const DOMAIN_COLUMNS = [
+  { key: "shadow_risky_volume", title: "Shadow IT à risque", per100: true },
+  { key: "dlp_alerts", title: "Alertes DLP", per100: true },
+  { key: "genai_users", title: "Activités IA générative", per100: true },
+  { key: "compromised_credentials", title: "Identifiants compromis", per100: false },
+  { key: "coaching_decisions", title: "Abandon après avertissement", per100: false, abandon: true },
+] as const;
+
+function DomainTable({ data, byKey, onPick }: {
+  readonly data: DomainData; readonly byKey: Map<string, NsQuery>; readonly onPick: (d: string) => void;
+}) {
+  const domains = domainList(data);
+  const cols = DOMAIN_COLUMNS.filter((c) => byKey.has(c.key));
+  const fig = (key: string, d: string) => data.figures[data.month]?.[key]?.[d];
+  // Tri : Shadow IT à risque pour 100 utilisateurs, du plus exposé au moins exposé
+  const score = (d: string) => perHundred(fig("shadow_risky_volume", d)?.value ?? 0, domainUsers(data, d)) ?? -1;
+  const sorted = [...domains].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : score(b) - score(a)));
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2"><Users className="w-4 h-4" /> Comparaison des domaines</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Totaux du mois par domaine, et rapportés à 100 utilisateurs actifs pour comparer des domaines de tailles différentes.
+          {data.matchRate !== null && <> {Math.round(data.matchRate * 100)} % de l'activité est rattachée à un domaine du référentiel RH.</>}
+        </p>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Domaine</TableHead>
+              <TableHead className="text-right">Utilisateurs actifs</TableHead>
+              {cols.map((c) => <TableHead key={c.key} className="text-right">{c.title}{c.per100 && <span className="block text-[11px] font-normal">total · pour 100</span>}</TableHead>)}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sorted.map((d) => {
+              const users = domainUsers(data, d);
+              return (
+                <TableRow key={d} className="cursor-pointer" onClick={() => onPick(d)}>
+                  <TableCell className={`font-medium ${d === UNMATCHED ? "text-muted-foreground italic" : ""}`}>{d}</TableCell>
+                  <TableCell className="text-right tabular-nums">{users.toLocaleString("fr-FR")}</TableCell>
+                  {cols.map((c) => {
+                    const f = fig(c.key, d);
+                    if (!f) return <TableCell key={c.key} className="text-right text-muted-foreground">—</TableCell>;
+                    if ("abandon" in c) {
+                      const a = abandonRate(f.top);
+                      return <TableCell key={c.key} className="text-right tabular-nums">{a === null ? "—" : `${a.toLocaleString("fr-FR")} %`}</TableCell>;
+                    }
+                    const unit = byKey.get(c.key)?.display.unit;
+                    const p = c.per100 ? perHundred(f.value, users) : null;
+                    return (
+                      <TableCell key={c.key} className="text-right tabular-nums whitespace-nowrap">
+                        {formatValue(f.value, unit)}
+                        {p !== null && <span className="text-muted-foreground"> · {formatValue(p, unit)}</span>}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        <p className="text-[11px] text-muted-foreground mt-2">Cliquez sur un domaine pour afficher tout le tableau de bord sur ce périmètre.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Référentiel RH (RSSI) : e-mail -> domaine, envoyé sous forme d'empreintes
+// ---------------------------------------------------------------------------
+
+interface RhStatus { rows: number; importedAt: string | null; domains: string[] }
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function RhImport({ onImported }: { readonly onImported: () => void }) {
+  const status = useQuery({ queryKey: ["netskope-rh"], queryFn: () => callProxy<RhStatus>({ action: "rh_status" }) });
+  const [sheet, setSheet] = useState<Record<string, unknown>[] | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [emailCol, setEmailCol] = useState("");
+  const [domainCol, setDomainCol] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const columns = useMemo(() => (sheet?.[0] ? Object.keys(sheet[0]) : []), [sheet]);
+  const preview = useMemo(() => {
+    if (!sheet || !emailCol || !domainCol) return null;
+    const valid = sheet.filter((r) => EMAIL_RE.test(String(r[emailCol] ?? "").trim()) && String(r[domainCol] ?? "").trim());
+    return { valid: valid.length, invalid: sheet.length - valid.length, domains: new Set(valid.map((r) => String(r[domainCol]).trim())).size };
+  }, [sheet, emailCol, domainCol]);
+
+  const readFile = async (file: File) => {
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+      setSheet(rows);
+      setFileName(file.name);
+      const cols = rows[0] ? Object.keys(rows[0]) : [];
+      setEmailCol(cols.find((c) => /mail/i.test(c)) ?? "");
+      setDomainCol(cols.find((c) => /domaine|direction/i.test(c)) ?? "");
+    } catch {
+      toast.error("Fichier illisible : attendu un classeur Excel (.xlsx) ou CSV");
+    }
+  };
+
+  const send = async () => {
+    if (!sheet || !emailCol || !domainCol) return;
+    setBusy(true);
+    try {
+      const rows: { h: string; d: string }[] = [];
+      for (const r of sheet) {
+        const email = String(r[emailCol] ?? "").trim().toLowerCase();
+        const d = String(r[domainCol] ?? "").trim().slice(0, 100);
+        if (EMAIL_RE.test(email) && d) rows.push({ h: await sha256Hex(email), d });
+      }
+      const res = await callProxy<{ rows: number; domains: string[] }>({ action: "import_rh", rows });
+      toast.success(`Référentiel importé : ${res.rows.toLocaleString("fr-FR")} personnes, ${res.domains.length} domaines`);
+      setSheet(null);
+      setFileName("");
+      status.refetch();
+      onImported();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2"><Upload className="w-4 h-4" /> Référentiel RH (découpage par domaine)</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Seules l'empreinte de l'e-mail (calculée dans votre navigateur) et le domaine sont envoyés : aucune adresse ni aucun nom n'est stocké.
+          Le découpage est appliqué au calcul suivant, sur les 7 derniers jours puis chaque jour.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm">
+          {status.data?.rows
+            ? <>Référentiel en place : <strong>{status.data.rows.toLocaleString("fr-FR")}</strong> personnes, <strong>{status.data.domains.length}</strong> domaines
+                {status.data.importedAt && <> — importé le {new Date(status.data.importedAt).toLocaleDateString("fr-FR")}</>}.</>
+            : <span className="text-muted-foreground">Aucun référentiel importé.</span>}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="file" accept=".xlsx,.xls,.csv" className="w-80" aria-label="Fichier RH"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
+          {fileName && <span className="text-xs text-muted-foreground">{fileName} · {sheet?.length.toLocaleString("fr-FR")} lignes</span>}
+        </div>
+        {sheet && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={emailCol} onValueChange={setEmailCol}>
+              <SelectTrigger className="w-56" aria-label="Colonne e-mail"><SelectValue placeholder="Colonne e-mail…" /></SelectTrigger>
+              <SelectContent>{columns.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={domainCol} onValueChange={setDomainCol}>
+              <SelectTrigger className="w-56" aria-label="Colonne domaine"><SelectValue placeholder="Colonne domaine…" /></SelectTrigger>
+              <SelectContent>{columns.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+            </Select>
+            <Button type="button" size="sm" onClick={send} disabled={busy || !preview?.valid}>
+              {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Importer
+            </Button>
+          </div>
+        )}
+        {preview && (
+          <p className="text-xs text-muted-foreground">
+            {preview.valid.toLocaleString("fr-FR")} lignes valides, {preview.domains} domaines
+            {preview.invalid > 0 && <>, {preview.invalid.toLocaleString("fr-FR")} lignes ignorées (e-mail ou domaine manquant)</>}.
+            L'import remplace le référentiel existant.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Panneau
 // ---------------------------------------------------------------------------
 
@@ -250,6 +447,17 @@ export default function NetskopePanel() {
   const month = picked ?? months[0] ?? new Date().toISOString().slice(0, 7);
   const byKey = useMemo(() => new Map(queries.map((q) => [q.key, q])), [queries]);
 
+  const domainQuery = useQuery({
+    queryKey: ["netskope-domains", month],
+    queryFn: () => callProxy<DomainData>({ action: "domains", month }),
+    enabled: !!data && results.length > 0,
+    staleTime: 10 * 60_000,
+  });
+  const domains = useMemo(() => domainList(domainQuery.data), [domainQuery.data]);
+  const [domainPicked, setDomainPicked] = useState("all");
+  const domain = domainPicked === "all" || domains.includes(domainPicked) ? domainPicked : "all";
+  const scope: Scope = { domain, data: domainQuery.data };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -257,12 +465,23 @@ export default function NetskopePanel() {
           <h2 className="text-2xl font-black text-foreground flex items-center gap-3"><Cloud className="w-7 h-7 text-primary" /> Usages cloud — Netskope</h2>
           <p className="text-sm text-muted-foreground mt-1">Pilotage des risques liés aux usages cloud et web : Shadow IT, fuites de données, IA générative, culture cyber et couverture des postes. Données agrégées, sans information nominative.</p>
         </div>
-        {months.length > 0 && (
-          <Select value={month} onValueChange={setPicked}>
-            <SelectTrigger className="w-48" aria-label="Mois"><SelectValue /></SelectTrigger>
-            <SelectContent>{months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}</SelectContent>
-          </Select>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {domains.length > 0 && (
+            <Select value={domain} onValueChange={setDomainPicked}>
+              <SelectTrigger className="w-56" aria-label="Périmètre"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tous les domaines</SelectItem>
+                {domains.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          {months.length > 0 && (
+            <Select value={month} onValueChange={setPicked}>
+              <SelectTrigger className="w-48" aria-label="Mois"><SelectValue /></SelectTrigger>
+              <SelectContent>{months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}</SelectContent>
+            </Select>
+          )}
+        </div>
       </div>
 
       {showDiag && <NetskopeDiagnostic queries={queries} />}
@@ -276,8 +495,11 @@ export default function NetskopePanel() {
       {data && results.length > 0 && (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-            {COMEX.map((def) => <ComexCard key={def.key} def={def} query={byKey.get(def.key)} results={results} month={month} />)}
+            {COMEX.map((def) => <ComexCard key={def.key} def={def} query={byKey.get(def.key)} results={results} month={month} scope={scope} />)}
           </div>
+          {domain === "all" && domainQuery.data && domains.length > 0 && (
+            <DomainTable data={domainQuery.data} byKey={byKey} onPick={setDomainPicked} />
+          )}
           {AXES.map((axis) => {
             const own = queries.filter((q) => q.axis === axis.key);
             if (own.length === 0) return null;
@@ -288,13 +510,15 @@ export default function NetskopePanel() {
                   <p className="text-sm text-muted-foreground">{axis.question}</p>
                 </CardHeader>
                 <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {own.map((q) => <QueryFigure key={q.key} query={q} results={results} month={month} />)}
+                  {own.map((q) => <QueryFigure key={q.key} query={q} results={results} month={month} scope={scope} />)}
                 </CardContent>
               </Card>
             );
           })}
         </>
       )}
+
+      {role === "rssi" && <RhImport onImported={() => domainQuery.refetch()} />}
     </div>
   );
 }

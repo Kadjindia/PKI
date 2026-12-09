@@ -165,3 +165,45 @@ export const COMEX = [
   { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares, sites malveillants et intrusions bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
   { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des avertissements après lesquels l'utilisateur renonce", kind: "abandon" as const, target: "En hausse", goodWhenUp: true },
 ];
+
+// ---------------------------------------------------------------------------
+// Découpage par domaine (totaux calculés par netskope-proxy, action « domains »)
+// ---------------------------------------------------------------------------
+
+export const UNMATCHED = "Non rattaché";
+
+export interface DomainFigure { value: number; top: TopEntry[]; users: number }
+/** figures[mois][requête][domaine] */
+export interface DomainData {
+  month: string;
+  previous: string;
+  figures: Record<string, Record<string, Record<string, DomainFigure>>>;
+  matchRate: number | null;
+}
+
+/** Domaines présents sur le mois, par ordre alphabétique, « Non rattaché » en dernier. */
+export function domainList(data: DomainData | null | undefined): string[] {
+  if (!data) return [];
+  const set = new Set<string>();
+  for (const byDomain of Object.values(data.figures[data.month] ?? {})) for (const d of Object.keys(byDomain)) set.add(d);
+  return [...set].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : a.localeCompare(b, "fr")));
+}
+
+/** Indicateur d'une requête pour un domaine, avec le mois précédent. */
+export function domainIndicator(data: DomainData | null | undefined, key: string, domain: string): Indicator {
+  const now = data?.figures[data.month]?.[key]?.[domain];
+  if (!data || !now) return { state: "missing" };
+  const prev = data.figures[data.previous]?.[key]?.[domain];
+  return { state: "ok", value: now.value, top: now.top, previous: prev ? prev.value : null, month: data.month };
+}
+
+/** Utilisateurs actifs d'un domaine sur le mois (plus haut niveau journalier, toutes requêtes). */
+export function domainUsers(data: DomainData | null | undefined, domain: string): number {
+  if (!data) return 0;
+  let users = 0;
+  for (const byDomain of Object.values(data.figures[data.month] ?? {})) users = Math.max(users, byDomain[domain]?.users ?? 0);
+  return users;
+}
+
+/** Valeur ramenée à 100 utilisateurs (null sans utilisateur). */
+export const perHundred = (value: number, users: number): number | null => (users > 0 ? Math.round((value / users) * 1000) / 10 : null);

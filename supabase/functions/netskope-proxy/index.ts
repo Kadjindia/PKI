@@ -9,7 +9,15 @@
 //   try     (RSSI)  exécute une requête (du catalogue ou libre, endpoints autorisés), sans l'enregistrer
 //   cron    (tâche planifiée, x-cron-secret)  calcule les périodes manquantes
 //   history (RSSI, équipe SSI, DSI)  catalogue et résultats des 13 derniers mois
+//   domains (RSSI, équipe SSI, DSI)  totaux par domaine d'un mois et du mois précédent
+//   import_rh / rh_status (RSSI)  référentiel RH : empreinte de l'e-mail -> domaine
+//
+// Découpage par domaine : pour les requêtes marquées split_domain, la fonction demande aussi les
+// chiffres par utilisateur, rattache chaque utilisateur à son domaine en mémoire (empreinte
+// SHA-256 de l'e-mail, table rh_domaines) et n'enregistre que les totaux par domaine.
+// Aucune adresse ni aucun nom n'est écrit en base ou dans les journaux.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { averageMatchRate, rollupMonth, splitByDomain, userOf, type DayResult, type Display, type Row } from "./domains.ts";
 
 // Adresse du tenant acceptée avec ou sans https:// et / final
 const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT")?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
@@ -38,7 +46,12 @@ const CRON_BUDGET_MS = 60_000;
 const BACKFILL_DAYS = 7;
 const KEEP_DAYS = 400;
 
-interface Query { key: string; endpoint: string; params: Record<string, unknown>; period: "day" | "month"; enabled: boolean }
+// Découpage par domaine : lignes par page, pages au plus
+const SPLIT_LIMIT = 10_000;
+const SPLIT_MAX_PAGES = 5;
+const RH_MAX_ROWS = 20_000;
+
+interface Query { key: string; endpoint: string; params: Record<string, unknown>; period: "day" | "month"; enabled: boolean; split_domain?: boolean }
 interface Call { status: number; rows: Record<string, unknown>[]; total: number; error: string | null }
 
 // ---------------------------------------------------------------------------
@@ -63,7 +76,7 @@ function rowsOf(body: unknown): Record<string, unknown>[] {
   return [];
 }
 
-async function callNetskope(endpoint: string, params: Record<string, unknown>, from: Date, to: Date, retry = true): Promise<Call> {
+async function callNetskope(endpoint: string, params: Record<string, unknown>, from: Date, to: Date, retry = true, maxRows = MAX_ROWS): Promise<Call> {
   const url = new URL(`https://${NETSKOPE_TENANT}/api/v2/${endpoint}`);
   for (const name of PARAM_NAMES) {
     const v = params[name];
@@ -89,7 +102,7 @@ async function callNetskope(endpoint: string, params: Record<string, unknown>, f
       let body: unknown = null;
       try { body = JSON.parse(text); } catch { /* réponse non JSON */ }
       const rows = rowsOf(body);
-      return { status: res.status, rows: rows.slice(0, MAX_ROWS), total: rows.length, error: res.ok ? null : text.slice(0, 300) };
+      return { status: res.status, rows: rows.slice(0, maxRows), total: rows.length, error: res.ok ? null : text.slice(0, 300) };
     } catch (e) {
       if (attempt < attempts - 1) continue;
       return { status: 0, rows: [], total: 0, error: e instanceof Error ? e.message : String(e) };
@@ -123,6 +136,61 @@ function expectedPeriods(period: "day" | "month", now: Date): string[] {
     return Array.from({ length: BACKFILL_DAYS }, (_, i) => isoDay(new Date(today.getTime() - (i + 1) * DAY)));
   }
   return [isoDay(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1)))];
+}
+
+// ---------------------------------------------------------------------------
+// Découpage par domaine
+// ---------------------------------------------------------------------------
+
+async function sha256(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Référentiel RH : empreinte -> domaine (lu par tranches de 1 000, limite de l'API). */
+async function loadRh(admin: Admin): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  for (let from = 0; from < RH_MAX_ROWS; from += 1000) {
+    const { data, error } = await admin.from("rh_domaines").select("email_hash, domaine").order("email_hash").range(from, from + 999);
+    if (error || !data?.length) break;
+    for (const r of data) map.set(r.email_hash, r.domaine);
+    if (data.length < 1000) break;
+  }
+  return map;
+}
+
+/** Ajoute l'utilisateur en tête des regroupements d'une requête. */
+function withUser(params: Record<string, unknown>): Record<string, unknown> {
+  const prefix = (v: unknown) => (v ? `user,${String(v)}` : "user");
+  return { ...params, fields: prefix(params.fields), groupbys: prefix(params.groupbys), limit: SPLIT_LIMIT, offset: undefined };
+}
+
+/** Exécute une requête par utilisateur (pages successives) et la ramène à des totaux par domaine. */
+async function splitQuery(q: Query, from: Date, to: Date, rh: Map<string, string>, deadline: number) {
+  const params = withUser(q.params);
+  const rows: Row[] = [];
+  let truncated = false;
+  for (let page = 0; page < SPLIT_MAX_PAGES; page++) {
+    // Pas de nouvelle page si le temps du passage est écoulé
+    if (page > 0 && Date.now() > deadline) { truncated = true; break; }
+    const c = await callNetskope(q.endpoint, { ...params, offset: page ? page * SPLIT_LIMIT : undefined }, from, to, false, SPLIT_LIMIT);
+    if (c.status < 200 || c.status >= 300) return { ok: false as const, status: c.status, error: c.error };
+    // Pagination ignorée par Netskope : la page suivante répète la première
+    if (page > 0 && c.rows.length && JSON.stringify(c.rows[0]) === JSON.stringify(rows[0])) { truncated = true; break; }
+    rows.push(...c.rows);
+    if (c.rows.length < SPLIT_LIMIT) break;
+    if (page === SPLIT_MAX_PAGES - 1) truncated = true;
+  }
+
+  // Empreinte de chaque utilisateur distinct, calculée une seule fois
+  const users = [...new Set(rows.map(userOf).filter((u): u is string => !!u))];
+  const domainByUser = new Map<string, string>();
+  for (const u of users) {
+    const d = rh.get(await sha256(u));
+    if (d) domainByUser.set(u, d);
+  }
+  const split = splitByDomain(rows, (u) => domainByUser.get(u));
+  return { ok: true as const, ...split, truncated };
 }
 
 // ---------------------------------------------------------------------------
@@ -163,6 +231,9 @@ async function tryQuery(admin: Admin, body: Record<string, unknown>) {
     params = data.params ?? {};
   }
   if (!ENDPOINT_RE.test(endpoint)) return json({ error: "Endpoint Netskope non autorisé" }, 403);
+  if (/(^|,)\s*user\s*(,|$)/i.test(String(params.groupbys ?? ""))) {
+    return json({ error: "Regroupement par utilisateur refusé : l'écran n'affiche pas de données nominatives" }, 400);
+  }
   const limit = Math.min(Number(params.limit ?? 20) || 20, 50);
   const hours = Math.min(Math.max(Number(body.hours ?? 24) || 24, 1), 24 * 31);
   const to = new Date();
@@ -173,7 +244,7 @@ async function tryQuery(admin: Admin, body: Record<string, unknown>) {
 async function cron(admin: Admin) {
   const started = Date.now();
   const now = new Date();
-  const { data: queries, error } = await admin.from("netskope_queries").select("key, endpoint, params, period, enabled").eq("enabled", true);
+  const { data: queries, error } = await admin.from("netskope_queries").select("key, endpoint, params, period, enabled, split_domain").eq("enabled", true);
   if (error) return json({ error: error.message }, 500);
 
   const oldest = isoDay(new Date(startOfDay(now).getTime() - 62 * DAY));
@@ -181,6 +252,16 @@ async function cron(admin: Admin) {
     .select("query_key, period, period_start, status").gte("period_start", oldest);
   // Une période en erreur est retentée ; une période terminée ne l'est plus
   const done = new Set((existing ?? []).filter((r) => r.status === "done").map((r) => `${r.query_key}|${r.period}|${r.period_start}`));
+
+  // Référentiel RH : sans lui, pas de découpage par domaine. Une période déjà calculée sans
+  // découpage est reprise une fois le référentiel importé.
+  const rh = await loadRh(admin);
+  if (rh.size > 0) {
+    const { data: undivided } = await admin.from("netskope_results")
+      .select("query_key, period, period_start").gte("period_start", oldest).eq("status", "done").is("by_domain", null);
+    const split = new Set(((queries ?? []) as Query[]).filter((q) => q.split_domain).map((q) => q.key));
+    for (const r of undivided ?? []) if (split.has(r.query_key)) done.delete(`${r.query_key}|${r.period}|${r.period_start}`);
+  }
 
   const todo: { q: Query; start: string }[] = [];
   for (const q of (queries ?? []) as Query[]) {
@@ -195,15 +276,33 @@ async function cron(admin: Admin) {
     const [from, to] = bounds(q.period, start);
     // Sans nouvelle tentative : une période en erreur est reprise au passage suivant
     const c = await callNetskope(q.endpoint, q.params, from, to, false);
-    const ok = c.status >= 200 && c.status < 300;
+    let ok = c.status >= 200 && c.status < 300;
+    let status = c.status;
+    let err = c.error;
+    let byDomain: unknown = null;
+    let matchRate: number | null = null;
+    if (ok && q.split_domain && rh.size > 0 && isDatasearch(q.endpoint)) {
+      const s = await splitQuery(q, from, to, rh, started + CRON_BUDGET_MS);
+      if (s.ok) {
+        byDomain = s.byDomain;
+        matchRate = s.matchRate;
+        if (s.truncated) err = "Découpage par domaine incomplet (trop de lignes)";
+      } else {
+        ok = false;
+        status = s.status;
+        err = `Découpage par domaine : ${s.error ?? "erreur"}`;
+      }
+    }
     await admin.from("netskope_results").upsert({
       query_key: q.key,
       period: q.period,
       period_start: start,
       status: ok ? "done" : "error",
-      http_status: c.status,
+      http_status: status,
       result: ok ? { rows: c.rows, total: c.total } : null,
-      error: c.error,
+      by_domain: ok ? byDomain : null,
+      match_rate: ok ? matchRate : null,
+      error: err,
       computed_at: new Date().toISOString(),
     });
     computed++;
@@ -221,6 +320,62 @@ async function history(admin: Admin) {
       .gte("period_start", since).order("period_start"),
   ]);
   return json({ queries: queries ?? [], results: results ?? [] });
+}
+
+/** Totaux par domaine d'un mois (AAAA-MM) et du mois précédent, requête par requête. */
+async function domains(admin: Admin, month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Mois invalide" }, 400);
+  const [y, m] = month.split("-").map(Number);
+  const prev = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+  const end = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+
+  const { data: queries } = await admin.from("netskope_queries").select("key, display").eq("split_domain", true);
+  const { data: rows, error } = await admin.from("netskope_results")
+    .select("query_key, period_start, by_domain, match_rate")
+    .gte("period_start", `${prev}-01`).lt("period_start", end).eq("status", "done").not("by_domain", "is", null);
+  if (error) return json({ error: error.message }, 500);
+
+  const out: Record<string, Record<string, unknown>> = { [month]: {}, [prev]: {} };
+  const all: DayResult[] = [];
+  for (const q of queries ?? []) {
+    for (const mm of [month, prev]) {
+      const days = ((rows ?? []) as (DayResult & { query_key: string })[])
+        .filter((r) => r.query_key === q.key && r.period_start.startsWith(mm));
+      if (mm === month) all.push(...days);
+      const figure = rollupMonth(days, (q.display ?? {}) as Display);
+      if (Object.keys(figure).length) out[mm][q.key] = figure;
+    }
+  }
+  return json({ month, previous: prev, figures: out, matchRate: averageMatchRate(all) });
+}
+
+/** Remplace le référentiel RH : [{ h: empreinte SHA-256, d: domaine }]. */
+async function importRh(admin: Admin, body: Record<string, unknown>) {
+  const rows = Array.isArray(body.rows) ? body.rows as { h?: unknown; d?: unknown }[] : null;
+  if (!rows?.length) return json({ error: "Référentiel vide" }, 400);
+  if (rows.length > RH_MAX_ROWS) return json({ error: `Référentiel trop grand (${RH_MAX_ROWS} lignes au plus)` }, 400);
+  const clean = new Map<string, string>();
+  for (const r of rows) {
+    const h = String(r.h ?? "").toLowerCase();
+    const d = String(r.d ?? "").trim();
+    if (!/^[0-9a-f]{64}$/.test(h) || !d || d.length > 100) return json({ error: "Ligne invalide dans le référentiel" }, 400);
+    clean.set(h, d);
+  }
+  const { error: delError } = await admin.from("rh_domaines").delete().neq("email_hash", "");
+  if (delError) return json({ error: delError.message }, 500);
+  const now = new Date().toISOString();
+  const list = [...clean.entries()].map(([email_hash, domaine]) => ({ email_hash, domaine, imported_at: now }));
+  for (let i = 0; i < list.length; i += 1000) {
+    const { error: insError } = await admin.from("rh_domaines").insert(list.slice(i, i + 1000));
+    if (insError) return json({ error: insError.message }, 500);
+  }
+  return json({ rows: list.length, domains: [...new Set(list.map((r) => r.domaine))].sort() });
+}
+
+async function rhStatus(admin: Admin) {
+  const rh = await loadRh(admin);
+  const { data: last } = await admin.from("rh_domaines").select("imported_at").order("imported_at", { ascending: false }).limit(1).maybeSingle();
+  return json({ rows: rh.size, importedAt: last?.imported_at ?? null, domains: [...new Set(rh.values())].sort() });
 }
 
 function sameSecret(a: string, b: string): boolean {
@@ -270,6 +425,12 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   if (body.action === "history") return await history(admin);
+  if (body.action === "domains") return await domains(admin, String(body.month ?? ""));
+
+  if (body.action === "import_rh" || body.action === "rh_status") {
+    if (role !== "rssi") return json({ error: "Référentiel RH réservé au profil RSSI" }, 403);
+    return body.action === "import_rh" ? await importRh(admin, body) : await rhStatus(admin);
+  }
 
   if (body.action === "diag" || body.action === "try") {
     if (role !== "rssi") return json({ error: "Diagnostic réservé au profil RSSI" }, 403);
