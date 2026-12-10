@@ -207,3 +207,21 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
    `http://kong:8000/functions/v1/netskope-proxy`, puis `SELECT public.call_netskope();` pour
    un premier calcul. Contrôle le lendemain : requête Netskope de
    `supabase/sql/controles_planification.sql`.
+
+### Netskope : découpage par domaine (évolution)
+
+1. **Migration (RSSI, Studio)** : `supabase/migrations/20261210090000_netskope_domaines.sql`
+   (table `rh_domaines`, colonnes `split_domain`, `by_domain`, `match_rate`). Elle épure aussi
+   le catalogue : 14 requêtes au lieu de 16 (voir les notes de version). Contrôle :
+   `SELECT count(*) FROM public.netskope_queries;` doit renvoyer 14.
+2. **Ticket DSI** : remplacer le dossier `netskope-proxy` (il contient désormais `index.ts` et
+   `domains.ts`), puis `docker compose up -d --force-recreate functions`. Aucune nouvelle
+   variable.
+3. **Site (RSSI puis DSI)** : nouvelle image.
+4. **Import RH (RSSI)** : onglet Netskope, carte « Référentiel RH » : choisir le fichier Excel,
+   vérifier les colonnes `E_MAIL` et `DOMAINE`, puis **Importer**. Seules l'empreinte SHA-256 de
+   l'e-mail et le domaine quittent le navigateur. À refaire à chaque mise à jour de la base RH.
+5. **Calcul (RSSI, Studio)** : `SELECT public.call_netskope();` (plusieurs fois à 2 minutes
+   d'intervalle) : les 7 derniers jours sont recalculés avec le découpage. Contrôle :
+   `SELECT query_key, round(avg(match_rate) * 100) AS rattache_pct FROM public.netskope_results
+   WHERE by_domain IS NOT NULL GROUP BY 1;`

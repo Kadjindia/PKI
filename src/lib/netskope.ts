@@ -133,11 +133,21 @@ const LABELS: Record<string, Record<string, string>> = {
   user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
   status: { new: "Nouveau (non traité)" },
+  managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
+  device_classification: { "": "Non classé" },
+  dlp_incident_severity: { "": "Non renseignée" },
 };
 
 /** Libellé lisible d'une valeur Netskope, selon le champ de regroupement. */
 export function displayLabel(field: string | undefined, value: string): string {
   return (field && LABELS[field]?.[value]) ?? (value === "" ? "—" : value);
+}
+
+/** Libellés apparus ce mois (absents du mois précédent) ; null sans mois précédent. */
+export function newLabels(current: TopEntry[] | null, previous: TopEntry[] | null): string[] | null {
+  if (!current || !previous) return null;
+  const before = new Set(previous.map((t) => t.label));
+  return current.filter((t) => !before.has(t.label)).map((t) => t.label);
 }
 
 /** Évolution en % par rapport au mois précédent (null si non calculable). */
@@ -160,8 +170,50 @@ export const formatValue = (n: number, unit?: string) => (unit === "bytes" ? for
 export const COMEX = [
   { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^1$/, target: "> 98 %", goodWhenUp: true },
   { key: "shadow_risky_volume", title: "Shadow IT à risque", hint: "Volume envoyé vers des applications à confiance faible", kind: "value" as const, target: "En baisse", goodWhenUp: false },
-  { key: "genai_users", title: "IA générative", hint: "Activités vers les outils d'IA générative", kind: "value" as const, target: "Sur l'outil validé", goodWhenUp: null },
-  { key: "dlp_by_channel", title: "Fuites bloquées", hint: "Envois de données sensibles bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
+  { key: "managed_apps_share", title: "Applications gérées", hint: "Part de l'activité cloud vers des applications gérées", kind: "share" as const, pattern: /^(true|yes|1|managed)$/i, target: "En hausse", goodWhenUp: true },
+  { key: "compromised_credentials", title: "Identifiants compromis", hint: "Comptes dont les identifiants ont fuité (mot de passe à réinitialiser)", kind: "value" as const, target: "0 non traité", goodWhenUp: false },
   { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares, sites malveillants et intrusions bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
   { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des avertissements après lesquels l'utilisateur renonce", kind: "abandon" as const, target: "En hausse", goodWhenUp: true },
 ];
+
+// ---------------------------------------------------------------------------
+// Découpage par domaine (totaux calculés par netskope-proxy, action « domains »)
+// ---------------------------------------------------------------------------
+
+export const UNMATCHED = "Non rattaché";
+
+export interface DomainFigure { value: number; top: TopEntry[]; users: number }
+/** figures[mois][requête][domaine] */
+export interface DomainData {
+  month: string;
+  previous: string;
+  figures: Record<string, Record<string, Record<string, DomainFigure>>>;
+  matchRate: number | null;
+}
+
+/** Domaines présents sur le mois, par ordre alphabétique, « Non rattaché » en dernier. */
+export function domainList(data: DomainData | null | undefined): string[] {
+  if (!data) return [];
+  const set = new Set<string>();
+  for (const byDomain of Object.values(data.figures[data.month] ?? {})) for (const d of Object.keys(byDomain)) set.add(d);
+  return [...set].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : a.localeCompare(b, "fr")));
+}
+
+/** Indicateur d'une requête pour un domaine, avec le mois précédent. */
+export function domainIndicator(data: DomainData | null | undefined, key: string, domain: string): Indicator {
+  const now = data?.figures[data.month]?.[key]?.[domain];
+  if (!data || !now) return { state: "missing" };
+  const prev = data.figures[data.previous]?.[key]?.[domain];
+  return { state: "ok", value: now.value, top: now.top, previous: prev ? prev.value : null, month: data.month };
+}
+
+/** Utilisateurs actifs d'un domaine sur le mois (plus haut niveau journalier, toutes requêtes). */
+export function domainUsers(data: DomainData | null | undefined, domain: string): number {
+  if (!data) return 0;
+  let users = 0;
+  for (const byDomain of Object.values(data.figures[data.month] ?? {})) users = Math.max(users, byDomain[domain]?.users ?? 0);
+  return users;
+}
+
+/** Valeur ramenée à 100 utilisateurs (null sans utilisateur). */
+export const perHundred = (value: number, users: number): number | null => (users > 0 ? Math.round((value / users) * 1000) / 10 : null);
