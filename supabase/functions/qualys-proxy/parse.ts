@@ -391,6 +391,37 @@ export function splitHosts(ids: number[]): { min?: number; max?: number }[] {
   return [{ max: mid }, { min: mid + 1 }];
 }
 
+/** Remplace (ou ajoute) un paramètre d'une adresse Qualys, sans toucher au reste. */
+function withParam(url: string, name: string, value: string | number): string {
+  const re = new RegExp(`([?&])${name}=[^&]*`);
+  return re.test(url) ? url.replace(re, `$1${name}=${value}`) : `${url}${url.includes("?") ? "&" : "?"}${name}=${value}`;
+}
+
+/** Même lecture, avec un autre nombre d'actifs par page. */
+export const withPageSize = (url: string, size: number) => withParam(url, "truncation_limit", Math.max(1, Math.floor(size)));
+
+/** Taille de page réduite après une page qui ne revient pas : 50 → 12 → 3 → 1. */
+export const smallerPage = (size: number) => Math.max(1, Math.floor(size / 4));
+
+/**
+ * Actif qui bloque la lecture (page d'un seul actif qui ne revient jamais) : le premier actif
+ * connu à partir de id_min, dans la limite de id_max. Renvoie son identifiant et l'adresse qui
+ * reprend juste après lui (null si la plage est terminée).
+ */
+export function skipHost(url: string, ids: number[], pageSize: number): { skipped: number | null; next: string | null } {
+  const num = (name: string) => {
+    const m = new RegExp(`[?&]${name}=(\\d+)`).exec(url);
+    return m ? Number(m[1]) : null;
+  };
+  const min = num("id_min") ?? 0;
+  const max = num("id_max") ?? Infinity;
+  const inRange = [...new Set(ids)].filter((id) => id >= min && id <= max).sort((a, b) => a - b);
+  if (!inRange.length) return { skipped: null, next: null };
+  const skipped = inRange[0];
+  if (inRange.length === 1) return { skipped, next: null };
+  return { skipped, next: withPageSize(withParam(url, "id_min", skipped + 1), pageSize) };
+}
+
 /** Date au format attendu par Qualys (AAAA-MM-JJTHH:MM:SSZ), encodée pour l'adresse ; accepte « …+00:00 » comme « …Z ». */
 export const qualysDate = (iso: string) => encodeURIComponent(new Date(Date.parse(iso)).toISOString().replace(/\.\d{3}Z$/, "Z"));
 

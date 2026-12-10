@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { ArrowDownRight, ArrowUpRight, Cloud, Copy, Loader2, Minus, Play, Stethoscope, Upload, Users } from "lucide-react";
-import * as XLSX from "xlsx";
+import {
+  AppWindow, ArrowDownRight, ArrowUpRight, Bot, Cloud, Copy, FileWarning, GraduationCap, Globe, KeyRound, Laptop, Loader2, Minus, Play,
+  Radar, ShieldCheck, Stethoscope, Upload, Users, type LucideIcon,
+} from "lucide-react";
+import { ResponsiveContainer, AreaChart, Area, Tooltip as RechartsTooltip, YAxis } from "recharts";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -12,10 +15,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  AXES, COMEX, UNMATCHED, abandonRate, availableMonths, displayLabel, domainIndicator, domainList, domainUsers,
+  AXES, COMEX, UNMATCHED, abandonRate, availableMonths, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
   formatValue, indicator, monthFigure, newLabels, perHundred, previousMonth, share, trend,
-  type DomainData, type Indicator, type NsQuery, type NsResult,
+  type DayPoint, type DomainData, type Indicator, type NsAxis, type NsQuery, type NsResult,
 } from "@/lib/netskope";
+import { parseRhFile, type SheetRow } from "@/lib/rhFile";
 
 // ---------------------------------------------------------------------------
 // Accès à la fonction netskope-proxy
@@ -39,6 +43,77 @@ async function callProxy<T>(body: Record<string, unknown>): Promise<T> {
 const formatMonth = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
 
 // ---------------------------------------------------------------------------
+// Couleurs et petits graphiques
+// ---------------------------------------------------------------------------
+
+/** Une couleur et une icône par axe (couleurs de graphique du thème, claires et sombres). */
+const AXIS_STYLE: Record<NsAxis, { color: string; icon: LucideIcon }> = {
+  surface: { color: "hsl(var(--chart-1))", icon: Radar },
+  dlp: { color: "hsl(var(--chart-5))", icon: FileWarning },
+  genai: { color: "hsl(var(--chart-2))", icon: Bot },
+  coaching: { color: "hsl(var(--chart-3))", icon: GraduationCap },
+  hygiene: { color: "hsl(var(--chart-4))", icon: Laptop },
+};
+
+const COMEX_ICON: Record<string, LucideIcon> = {
+  clients_status: Laptop, shadow_risky_volume: Globe, managed_apps_share: AppWindow,
+  compromised_credentials: KeyRound, threats_blocked: ShieldCheck, coaching_decisions: GraduationCap,
+};
+
+const TOOLTIP_STYLE = {
+  contentStyle: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 },
+  labelStyle: { color: "hsl(var(--foreground))", fontWeight: 700 },
+  itemStyle: { color: "hsl(var(--foreground))" },
+};
+
+const formatDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Courbe des jours du mois, avec le chiffre de chaque jour au survol. */
+function Sparkline({ points, color, label, format }: {
+  readonly points: { day: string; value: number }[]; readonly color: string; readonly label: string; readonly format: (n: number) => string;
+}) {
+  if (points.length < 2) return null;
+  const id = `ns-${label.replace(/\W/g, "")}`;
+  return (
+    <div className="h-12 -mx-1" role="img" aria-label={`${label} : évolution jour par jour`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={points} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
+          <defs>
+            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.35} />
+              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <YAxis hide domain={[0, "auto"]} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_, p) => (p?.[0] ? formatDay(String(p[0].payload.day)) : "")} formatter={(v) => [format(Number(v)), label]} />
+          <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill={`url(#${id})`} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Classement en barres horizontales : libellé, barre proportionnelle, valeur. */
+function Bars({ top, color, field, unit }: { readonly top: { label: string; value: number }[]; readonly color: string; readonly field?: string; readonly unit?: string }) {
+  const max = Math.max(...top.map((t) => t.value), 1);
+  return (
+    <ul className="space-y-1.5">
+      {top.map((t) => (
+        <li key={t.label} className="text-sm" title={`${displayLabel(field, t.label)} : ${formatValue(t.value, unit)}`}>
+          <div className="flex justify-between gap-3">
+            <span className="truncate">{displayLabel(field, t.label)}</span>
+            <span className="font-medium tabular-nums">{formatValue(t.value, unit)}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-muted mt-0.5">
+            <div className="h-1.5 rounded-full" style={{ width: `${Math.max(2, (t.value / max) * 100)}%`, background: color }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Affichage d'un indicateur
 // ---------------------------------------------------------------------------
 
@@ -50,7 +125,7 @@ function Trend({ value, previous, goodWhenUp }: { readonly value: number; readon
   let Icon = Minus;
   if (t > 0) Icon = ArrowUpRight;
   else if (t < 0) Icon = ArrowDownRight;
-  return <span className={`text-xs inline-flex items-center gap-0.5 ${tone}`}><Icon className="w-3 h-3" />{t > 0 ? "+" : ""}{t} % vs mois précédent</span>;
+  return <span title="Comparé aux mêmes jours du mois précédent" className={`text-xs inline-flex items-center gap-0.5 ${tone}`}><Icon className="w-3 h-3" />{t > 0 ? "+" : ""}{t} % vs mois précédent</span>;
 }
 
 /** Périmètre affiché : tous les domaines (« all ») ou un domaine du référentiel RH. */
@@ -75,6 +150,25 @@ function ComexCard({ def, query, results, month, scope }: {
   readonly def: (typeof COMEX)[number]; readonly query: NsQuery | undefined; readonly results: NsResult[]; readonly month: string; readonly scope: Scope;
 }) {
   const ind: Indicator = query ? scopedIndicator(query, results, month, scope) : { state: "missing" };
+  const Icon = COMEX_ICON[def.key] ?? Cloud;
+  // Ton de la carte : vert si l'évolution va dans le bon sens, rouge sinon
+  let tone = "hsl(var(--primary))";
+  if (ind.state === "ok" && def.kind === "value" && def.goodWhenUp != null) {
+    const t = trend(ind.value, ind.previous);
+    if (t) tone = (t > 0) === def.goodWhenUp ? "hsl(152 60% 42%)" : "hsl(0 72% 55%)";
+  }
+  if (ind.state !== "ok") tone = "hsl(var(--muted-foreground))";
+  // Courbe du mois : seulement sur tous les domaines (les chiffres par domaine sont mensuels)
+  const days: DayPoint[] = query && scope.domain === "all" ? dailySeries(query, results, month) : [];
+  let points = days.map((d) => ({ day: d.day, value: d.value }));
+  let format = (n: number) => formatValue(n, query?.display.unit);
+  if (def.kind === "share") {
+    points = days.flatMap((d) => { const v = share(d.top, def.pattern); return v === null ? [] : [{ day: d.day, value: v }]; });
+    format = (n) => `${n} %`;
+  } else if (def.kind === "abandon") {
+    points = days.flatMap((d) => { const v = abandonRate(d.top); return v === null ? [] : [{ day: d.day, value: v }]; });
+    format = (n) => `${n.toLocaleString("fr-FR")} %`;
+  }
   let main: React.ReactNode = "—";
   let sub: React.ReactNode = <span className="text-xs text-muted-foreground">source indisponible</span>;
   if (ind.state === "ok") {
@@ -93,11 +187,15 @@ function ComexCard({ def, query, results, month, scope }: {
     }
   }
   return (
-    <Card className="shadow-sm">
+    <Card className="shadow-sm overflow-hidden border-t-4" style={{ borderTopColor: tone }}>
       <CardContent className="p-4 space-y-1">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{def.title}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{def.title}</p>
+          <span className="rounded-md p-1.5" style={{ background: `color-mix(in srgb, ${tone} 15%, transparent)`, color: tone }}><Icon className="w-4 h-4" /></span>
+        </div>
         <p className="text-2xl font-bold text-foreground">{main}</p>
         <div className="min-h-4">{sub}</div>
+        <Sparkline points={points} color={tone} label={def.title} format={format} />
         <p className="text-[11px] text-muted-foreground">{def.hint} · cible : {def.target}</p>
       </CardContent>
     </Card>
@@ -106,6 +204,8 @@ function ComexCard({ def, query, results, month, scope }: {
 
 function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
   const ind = scopedIndicator(query, results, month, scope);
+  const color = AXIS_STYLE[query.axis]?.color ?? "hsl(var(--primary))";
+  const days = scope.domain === "all" ? dailySeries(query, results, month) : [];
   // Nouvelles applications à risque : présentes ce mois, absentes le mois précédent
   let fresh: string[] | null = null;
   if (query.key === "shadow_risky_apps" && ind.state === "ok") {
@@ -115,7 +215,7 @@ function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery
     fresh = before ? newLabels(ind.top, before) : null;
   }
   return (
-    <div className="rounded-lg border border-border p-4 space-y-2">
+    <div className="rounded-lg border border-border p-4 space-y-2 border-l-4" style={{ borderLeftColor: color }}>
       <p className="text-sm font-semibold text-foreground">{query.label}</p>
       {ind.state !== "ok" && <Unavailable ind={ind} scoped={scope.domain !== "all"} />}
       {ind.state === "ok" && !ind.top && (
@@ -124,20 +224,17 @@ function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery
           <Trend value={ind.value} previous={ind.previous} />
         </div>
       )}
+      {ind.state === "ok" && !ind.top && <Sparkline points={days} color={color} label={query.label} format={(n) => formatValue(n, query.display.unit)} />}
       {ind.state === "ok" && ind.top && (
         ind.top.length === 0 ? <p className="text-sm text-muted-foreground">Aucun élément sur la période.</p> : (
-          <ul className="space-y-1">
-            {ind.top.slice(0, 10).map((t) => (
-              <li key={t.label} className="flex justify-between gap-3 text-sm">
-                <span className="truncate">{displayLabel(query.display.label, t.label)}</span>
-                <span className="font-medium tabular-nums">{formatValue(t.value, query.display.unit)}</span>
-              </li>
-            ))}
-            <li className="flex justify-between gap-3 border-t border-border pt-1 text-xs text-muted-foreground">
+          <div className="space-y-2">
+            <Bars top={ind.top.slice(0, 10)} color={color} field={query.display.label} unit={query.display.unit} />
+            <div className="flex justify-between gap-3 border-t border-border pt-1 text-xs text-muted-foreground">
               <span>Total</span>
               <span className="flex items-center gap-2 tabular-nums">{formatValue(ind.value, query.display.unit)} <Trend value={ind.value} previous={ind.previous} /></span>
-            </li>
-          </ul>
+            </div>
+            <Sparkline points={days} color={color} label={`${query.label} (total)`} format={(n) => formatValue(n, query.display.unit)} />
+          </div>
         )
       )}
       {query.key === "shadow_risky_apps" && ind.state === "ok" && (
@@ -273,6 +370,16 @@ function DomainTable({ data, byKey, onPick }: {
   // Tri : Shadow IT à risque pour 100 utilisateurs, du plus exposé au moins exposé
   const score = (d: string) => perHundred(fig("shadow_risky_volume", d)?.value ?? 0, domainUsers(data, d)) ?? -1;
   const sorted = [...domains].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : score(b) - score(a)));
+  // Plus haute valeur pour 100 utilisateurs de chaque colonne : longueur des barres
+  const colMax = new Map<string, number>(cols.map((c) => [c.key, Math.max(1, ...domains.map((d) => {
+    const f = fig(c.key, d);
+    if (!f) return 0;
+    return "abandon" in c ? abandonRate(f.top) ?? 0 : (c.per100 ? perHundred(f.value, domainUsers(data, d)) : f.value) ?? 0;
+  }))]));
+  const colColor = (key: string) => AXIS_STYLE[byKey.get(key)?.axis ?? "surface"].color;
+  const cellBar = (key: string, v: number | null) => (v === null ? null : (
+    <div className="h-1 rounded-full bg-muted mt-1 ml-auto w-24"><div className="h-1 rounded-full ml-auto" style={{ width: `${Math.max(2, (v / (colMax.get(key) ?? 1)) * 100)}%`, background: colColor(key) }} /></div>
+  ));
 
   return (
     <Card>
@@ -304,7 +411,7 @@ function DomainTable({ data, byKey, onPick }: {
                     if (!f) return <TableCell key={c.key} className="text-right text-muted-foreground">—</TableCell>;
                     if ("abandon" in c) {
                       const a = abandonRate(f.top);
-                      return <TableCell key={c.key} className="text-right tabular-nums">{a === null ? "—" : `${a.toLocaleString("fr-FR")} %`}</TableCell>;
+                      return <TableCell key={c.key} className="text-right tabular-nums">{a === null ? "—" : `${a.toLocaleString("fr-FR")} %`}{cellBar(c.key, a)}</TableCell>;
                     }
                     const unit = byKey.get(c.key)?.display.unit;
                     const p = c.per100 ? perHundred(f.value, users) : null;
@@ -312,6 +419,7 @@ function DomainTable({ data, byKey, onPick }: {
                       <TableCell key={c.key} className="text-right tabular-nums whitespace-nowrap">
                         {formatValue(f.value, unit)}
                         {p !== null && <span className="text-muted-foreground"> · {formatValue(p, unit)}</span>}
+                        {cellBar(c.key, c.per100 ? p : f.value)}
                       </TableCell>
                     );
                   })}
@@ -341,7 +449,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function RhImport({ onImported }: { readonly onImported: () => void }) {
   const status = useQuery({ queryKey: ["netskope-rh"], queryFn: () => callProxy<RhStatus>({ action: "rh_status" }) });
-  const [sheet, setSheet] = useState<Record<string, unknown>[] | null>(null);
+  const [sheet, setSheet] = useState<SheetRow[] | null>(null);
   const [fileName, setFileName] = useState("");
   const [emailCol, setEmailCol] = useState("");
   const [domainCol, setDomainCol] = useState("");
@@ -356,15 +464,15 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
 
   const readFile = async (file: File) => {
     try {
-      const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+      const rows = parseRhFile(file.name, new Uint8Array(await file.arrayBuffer()));
+      if (rows.length === 0) throw new Error("vide");
       setSheet(rows);
       setFileName(file.name);
       const cols = rows[0] ? Object.keys(rows[0]) : [];
       setEmailCol(cols.find((c) => /mail/i.test(c)) ?? "");
       setDomainCol(cols.find((c) => /domaine|direction/i.test(c)) ?? "");
     } catch {
-      toast.error("Fichier illisible : attendu un classeur Excel (.xlsx) ou CSV");
+      toast.error("Fichier illisible ou vide : attendu un fichier Excel (.xlsx) ou CSV avec une ligne d'en-tête");
     }
   };
 
@@ -396,7 +504,8 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
         <CardTitle className="text-base flex items-center gap-2"><Upload className="w-4 h-4" /> Référentiel RH (découpage par domaine)</CardTitle>
         <p className="text-sm text-muted-foreground">
           Seules l'empreinte de l'e-mail (calculée dans votre navigateur) et le domaine sont envoyés : aucune adresse ni aucun nom n'est stocké.
-          Le découpage est appliqué au calcul suivant, sur les 7 derniers jours puis chaque jour.
+          Fichier Excel (.xlsx) ou CSV (séparateur point-virgule, virgule ou tabulation). Le découpage est appliqué au calcul
+          suivant, sur les 7 derniers jours puis chaque jour.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -407,7 +516,7 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
             : <span className="text-muted-foreground">Aucun référentiel importé.</span>}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="file" accept=".xlsx,.xls,.csv" className="w-80" aria-label="Fichier RH"
+          <Input type="file" accept=".xlsx,.xls,.csv,.txt" className="w-80" aria-label="Fichier RH"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
           {fileName && <span className="text-xs text-muted-foreground">{fileName} · {sheet?.length.toLocaleString("fr-FR")} lignes</span>}
         </div>
@@ -518,10 +627,14 @@ export default function NetskopePanel() {
           {AXES.map((axis) => {
             const own = queries.filter((q) => q.axis === axis.key);
             if (own.length === 0) return null;
+            const style = AXIS_STYLE[axis.key];
             return (
-              <Card key={axis.key}>
+              <Card key={axis.key} className="overflow-hidden border-t-4" style={{ borderTopColor: style.color }}>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">{axis.title}</CardTitle>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <span className="rounded-md p-1.5" style={{ background: `color-mix(in srgb, ${style.color} 15%, transparent)`, color: style.color }}><style.icon className="w-4 h-4" /></span>
+                    {axis.title}
+                  </CardTitle>
                   <p className="text-sm text-muted-foreground">{axis.question}</p>
                 </CardHeader>
                 <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

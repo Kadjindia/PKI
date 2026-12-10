@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import {
   hostsPage, detectionsPage, fixedPage, kbPage, policiesPage, posturePage, mergePosture, buildResults, summaryOf, vulnIndex, qualysError, nextPageUrl,
   csamPage, wasPage, wasAppsPage, kbDetails, splitHosts, fixedRowsOfPages, qualysDate, FIXED_WINDOW_DAYS,
+  withPageSize, smallerPage, skipHost,
   type FixedRow,
 } from "./parse.ts";
 import { gatewayToken, gatewayUrl } from "./gateway.ts";
@@ -34,7 +35,9 @@ const CRON_SECRET = Deno.env.get("POSTURE_CRON_SECRET");
 // ---------------------------------------------------------------------------
 
 const HOST_PAGE = 1000; // actifs par page de la liste des actifs (~1 s par actif chez Qualys)
-const DETECTION_PAGE = 100; // actifs par page de vulnérabilités (sévérités 3 à 5 : pages de taille comparable à 150 actifs en 4-5)
+// Actifs par page de vulnérabilités. Certains actifs portent ~2 000 vulnérabilités (1,5 Mo chacun) :
+// une page de 100 actifs a atteint 41,5 Mo et n'a jamais été rangée par pg_net.
+const DETECTION_PAGE = 50;
 const KB_CHUNK = 400; // vulnérabilités par appel à la base de connaissances (réduit si Qualys est trop lent)
 const KB_MIN_CHUNK = 25;
 // Finalisation du détail : actifs par lot d'indicateurs, lignes supprimées par table et par appel
@@ -386,6 +389,34 @@ const credentialsRefused = (res: Row, err: string) => res.status_code === 401 ||
 /** Délai d'attente d'une réponse dépassé. */
 const responseOverdue = (requestedAt: string) => Date.now() - Date.parse(requestedAt) > REQUEST_TIMEOUT_MS + 5 * 60_000;
 
+/** Identifiants des actifs lus à la première étape (liste complète du parc). */
+async function knownHostIds(admin: Admin, snapId: string): Promise<number[]> {
+  const { data } = await admin.from("qualys_pages").select("agg").eq("snapshot_id", snapId).eq("kind", "hosts");
+  return (data ?? []).flatMap((p: Row) => (p.agg.ids ?? []) as number[]);
+}
+
+/**
+ * Page qui ne revient pas (trop longue à produire, trop lourde ou illisible) : on redemande
+ * moins d'actifs à la fois (50 → 12 → 3 → 1). À un seul actif, après MAX_ATTEMPTS échecs,
+ * cet actif est ignoré et noté : la photo se termine sans lui au lieu d'échouer.
+ */
+async function shrinkLane(admin: Admin, snapId: string, state: Row, lane: Row): Promise<void> {
+  const size = lane.limit ?? DETECTION_PAGE;
+  const url = lane.next ?? firstUrl.detections(lane.range);
+  if (size > 1) {
+    lane.limit = smallerPage(size);
+    lane.next = withPageSize(url, lane.limit);
+    lane.attempts = 0;
+    return;
+  }
+  if (++lane.attempts < MAX_ATTEMPTS) return;
+  const { skipped, next } = skipHost(url, await knownHostIds(admin, snapId), 1);
+  if (skipped != null) state.skippedHosts = [...(state.skippedHosts ?? []), skipped];
+  lane.attempts = 0;
+  lane.next = next;
+  if (!next) lane.done = true;
+}
+
 /**
  * Réponse attendue sur une plage d'actifs. Renvoie « progressed » si une page a été lue,
  * un message s'il faut abandonner la photo, ou null (pas encore de réponse, ou à réessayer).
@@ -395,7 +426,7 @@ async function readLane(admin: Admin, snapId: string, state: Row, lane: Row, i: 
   if (!res) {
     if (responseOverdue(lane.requestedAt)) {
       lane.request = null;
-      if (++lane.attempts >= MAX_ATTEMPTS) return { fatal: "Qualys ne répond pas." };
+      await shrinkLane(admin, snapId, state, lane);
     }
     return null;
   }
@@ -410,6 +441,8 @@ async function readLane(admin: Admin, snapId: string, state: Row, lane: Row, i: 
   const err = responseError(res, content);
   if (err) {
     if (credentialsRefused(res, err)) return { fatal: `Identifiants Qualys refusés : ${err}` };
+    // Délai dépassé ou réponse illisible (erreur réseau) : même traitement qu'une page qui ne revient pas
+    if (res.timed_out || res.error_msg) { await shrinkLane(admin, snapId, state, lane); return null; }
     if (++lane.attempts >= MAX_ATTEMPTS) return { fatal: `Qualys : ${err}` };
     return null;
   }
@@ -420,6 +453,11 @@ async function readLane(admin: Admin, snapId: string, state: Row, lane: Row, i: 
   lane.page++;
   state.pages++;
   lane.next = nextPageUrl(content, QUALYS_BASE_URL);
+  // Passage difficile franchi : la taille des pages remonte doucement (un passage lourd est souvent long)
+  if (lane.next && (lane.limit ?? DETECTION_PAGE) < DETECTION_PAGE) {
+    lane.limit = Math.min(DETECTION_PAGE, lane.limit * 2);
+    lane.next = withPageSize(lane.next, lane.limit);
+  }
   if (!lane.next) lane.done = true;
   return "progressed";
 }
@@ -670,8 +708,8 @@ async function postureContent(s: Step, content: string) {
 async function enterDetections(s: Step) {
   const { admin, snapId, state } = s;
   state.eolQids = await knownEolQids(admin);
-  const { data: hp } = await admin.from("qualys_pages").select("agg").eq("snapshot_id", snapId).eq("kind", "hosts");
-  const ids = (hp ?? []).flatMap((p: Row) => (p.agg.ids ?? []) as number[]);
+  const ids = await knownHostIds(admin, snapId);
+  state.skippedHosts = [];
   state.lanes = splitHosts(ids).map((range) => ({ range, next: null, request: null, requestedAt: null, attempts: 0, page: 0, done: false, waitUntil: null }));
   state.phase = "detections";
   state.page = 0;
@@ -781,7 +819,7 @@ async function finalStep(s: Step): Promise<StepOutcome> {
   const fixedDaily = await mergeFixed(admin, snapId, pages ?? [], state);
   const results = buildResults(pages ?? [], Date.now(), { previousPolicies: await previousPolicies(admin), fixedDaily });
   await saveIndex(admin, snapId, vulnIndex(pages ?? []));
-  (results as Row).details = { available: !state.detailError, error: state.detailError ?? null, kbSkipped: state.kbSkipped ?? 0 };
+  (results as Row).details = { available: !state.detailError, error: state.detailError ?? null, kbSkipped: state.kbSkipped ?? 0, skippedHosts: state.skippedHosts ?? [] };
   state.kbIds = undefined;
   state.eolQids = undefined;
   state.policyIds = undefined;

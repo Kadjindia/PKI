@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abandonRate, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -44,6 +44,26 @@ describe("netskope", () => {
     expect(ind).toMatchObject({ state: "ok", value: 15, previous: 10 });
     expect(trend(15, 10)).toBe(50);
     expect(trend(5, 0)).toBeNull();
+  });
+
+  it("compare un mois commencé aux mêmes jours du mois précédent", () => {
+    const res = [day("v", "2026-11-03", [{ n: 10 }]), day("v", "2026-11-20", [{ n: 90 }]), day("v", "2026-12-02", [{ n: 4 }]), day("v", "2026-12-09", [{ n: 8 }])];
+    expect(indicator(valueQ, res, "2026-12")).toMatchObject({ value: 12, previous: 10 });
+    // Mois complet : tout le mois précédent compte
+    expect(indicator(valueQ, [...res, day("v", "2026-12-31", [{ n: 1 }])], "2026-12")).toMatchObject({ previous: 100 });
+    // « Dernière valeur » : pas de découpage
+    const last = [day("c", "2026-11-30", [{ status: "a", n: 7 }]), day("c", "2026-12-02", [{ status: "a", n: 5 }])];
+    expect(indicator(lastQ, last, "2026-12")).toMatchObject({ value: 5, previous: 7 });
+  });
+
+  it("donne le chiffre de chaque jour du mois, dans l'ordre", () => {
+    const res = [day("t", "2026-11-02", [{ app: "A", n: 4 }]), day("t", "2026-11-01", [{ app: "A", n: 2 }, { app: "B", n: 5 }]), day("t", "2026-10-31", [{ app: "A", n: 9 }])];
+    expect(dailySeries(topQ, res, "2026-11")).toEqual([
+      { day: "2026-11-01", value: 7, top: [{ label: "B", value: 5 }, { label: "A", value: 2 }] },
+      { day: "2026-11-02", value: 4, top: [{ label: "A", value: 4 }] },
+    ]);
+    expect(dailySeries(lastQ, [day("c", "2026-11-01", [{ status: "x", n: 1 }]), day("c", "2026-11-02", [{ status: "x", n: 3 }])], "2026-11").map((d) => d.value)).toEqual([1, 3]);
+    expect(dailySeries({ ...valueQ, period: "month" }, res, "2026-11")).toEqual([]);
   });
 
   it("mois et formats", () => {

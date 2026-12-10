@@ -952,6 +952,7 @@ function PhotoNote({ r, details }: { readonly r: NonNullable<QualysState["latest
           {details.error && <span className="ml-2 text-amber-600">Détail indisponible : {(details.error as Error).message}</span>}
           {r.details?.error && <span className="ml-2 text-amber-600">Détail partiel : {r.details.error}</span>}
           {r.details?.kbSkipped ? <span className="ml-2 text-amber-600">{fmt(r.details.kbSkipped)} fiches de vulnérabilités non relues cette nuit (Qualys trop lent) : titres et menaces de la veille ou manquants.</span> : null}
+          {r.details?.skippedHosts?.length ? <span className="ml-2 text-amber-600" title={`Identifiants Qualys : ${r.details.skippedHosts.join(", ")}`}>{fmt(r.details.skippedHosts.length)} actif(s) non lu(s) cette nuit (Qualys ne renvoie pas leurs vulnérabilités) : vulnérabilités non comptées.</span> : null}
         </p>
   );
 }

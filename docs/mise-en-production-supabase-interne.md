@@ -218,7 +218,7 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
    `domains.ts`), puis `docker compose up -d --force-recreate functions`. Aucune nouvelle
    variable.
 3. **Site (RSSI puis DSI)** : nouvelle image.
-4. **Import RH (RSSI)** : onglet Netskope, carte « Référentiel RH » : choisir le fichier Excel,
+4. **Import RH (RSSI)** : onglet Netskope, carte « Référentiel RH » : choisir le fichier Excel ou CSV,
    vérifier les colonnes `E_MAIL` et `DOMAINE`, puis **Importer**. Seules l'empreinte SHA-256 de
    l'e-mail et le domaine quittent le navigateur. À refaire à chaque mise à jour de la base RH.
 5. **Calcul (RSSI, Studio)** : `SELECT public.call_netskope();` (plusieurs fois à 2 minutes
