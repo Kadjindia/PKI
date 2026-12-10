@@ -40,10 +40,13 @@ ancienne.
   privées), envois DLP bloqués par canal, incidents par statut, marquage « non validée » et
   instances personnelles. L'indicateur de synthèse « Fuites bloquées » devient « Identifiants
   compromis ».
-- Netskope : écran plus lisible. Une couleur et une icône par axe ; courbe jour par jour du mois
-  sur chaque indicateur (chiffre du jour au survol) ; classements en barres ; barres dans le
-  tableau des domaines ; cartes de synthèse colorées selon le sens de l'évolution. L'évolution
-  d'un mois commencé est comparée aux mêmes jours du mois précédent, et non au mois complet.
+- Netskope : écran réorganisé en onglets (Synthèse, Shadow IT, Fuites de données, IA
+  générative, Culture cyber, Postes, Domaines). La Synthèse montre les 6 chiffres clés avec leur
+  état (bon, à surveiller, alerte), leur évolution sur 6 mois et les points d'attention du mois.
+  Chaque thème a un graphique jour par jour et des classements en barres. Les domaines sont
+  comparés sur une carte de chaleur. Les graphiques sont en une seule teinte ; le vert, l'orange
+  et le rouge sont réservés aux états. Une infobulle explique chaque indicateur. L'évolution d'un
+  mois commencé est comparée aux mêmes jours du mois précédent.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
