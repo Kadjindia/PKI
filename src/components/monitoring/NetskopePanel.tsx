@@ -1,11 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import {
-  AppWindow, ArrowDownRight, ArrowUpRight, Bot, Cloud, Copy, FileWarning, GraduationCap, Globe, KeyRound, Laptop, Loader2, Minus, Play,
-  Radar, ShieldCheck, Stethoscope, Upload, Users, type LucideIcon,
-} from "lucide-react";
-import { ResponsiveContainer, AreaChart, Area, Tooltip as RechartsTooltip, YAxis } from "recharts";
+import { Cloud, Copy, Loader2, Play, Stethoscope, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -14,11 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import {
-  AXES, COMEX, UNMATCHED, abandonRate, availableMonths, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
-  formatValue, indicator, monthFigure, newLabels, perHundred, previousMonth, share, trend,
-  type DayPoint, type DomainData, type Indicator, type NsAxis, type NsQuery, type NsResult,
-} from "@/lib/netskope";
+import { AXES, THEMES, availableMonths, domainList, type DomainData, type NsQuery, type NsResult } from "@/lib/netskope";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { DomainHeatmap, SummaryTab, ThemeTab, type Scope } from "./NetskopeViews";
 import { parseRhFile, type SheetRow } from "@/lib/rhFile";
 
 // ---------------------------------------------------------------------------
@@ -41,217 +36,6 @@ async function callProxy<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 const formatMonth = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
-
-// ---------------------------------------------------------------------------
-// Couleurs et petits graphiques
-// ---------------------------------------------------------------------------
-
-/** Une couleur et une icône par axe (couleurs de graphique du thème, claires et sombres). */
-const AXIS_STYLE: Record<NsAxis, { color: string; icon: LucideIcon }> = {
-  surface: { color: "hsl(var(--chart-1))", icon: Radar },
-  dlp: { color: "hsl(var(--chart-5))", icon: FileWarning },
-  genai: { color: "hsl(var(--chart-2))", icon: Bot },
-  coaching: { color: "hsl(var(--chart-3))", icon: GraduationCap },
-  hygiene: { color: "hsl(var(--chart-4))", icon: Laptop },
-};
-
-const COMEX_ICON: Record<string, LucideIcon> = {
-  clients_status: Laptop, shadow_risky_volume: Globe, managed_apps_share: AppWindow,
-  compromised_credentials: KeyRound, threats_blocked: ShieldCheck, coaching_decisions: GraduationCap,
-};
-
-const TOOLTIP_STYLE = {
-  contentStyle: { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 },
-  labelStyle: { color: "hsl(var(--foreground))", fontWeight: 700 },
-  itemStyle: { color: "hsl(var(--foreground))" },
-};
-
-const formatDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
-
-/** Courbe des jours du mois, avec le chiffre de chaque jour au survol. */
-function Sparkline({ points, color, label, format }: {
-  readonly points: { day: string; value: number }[]; readonly color: string; readonly label: string; readonly format: (n: number) => string;
-}) {
-  if (points.length < 2) return null;
-  const id = `ns-${label.replace(/\W/g, "")}`;
-  return (
-    <div className="h-12 -mx-1" role="img" aria-label={`${label} : évolution jour par jour`}>
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={points} margin={{ top: 4, right: 2, left: 2, bottom: 0 }}>
-          <defs>
-            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.35} />
-              <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
-          <YAxis hide domain={[0, "auto"]} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_, p) => (p?.[0] ? formatDay(String(p[0].payload.day)) : "")} formatter={(v) => [format(Number(v)), label]} />
-          <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill={`url(#${id})`} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-/** Classement en barres horizontales : libellé, barre proportionnelle, valeur. */
-function Bars({ top, color, field, unit }: { readonly top: { label: string; value: number }[]; readonly color: string; readonly field?: string; readonly unit?: string }) {
-  const max = Math.max(...top.map((t) => t.value), 1);
-  return (
-    <ul className="space-y-1.5">
-      {top.map((t) => (
-        <li key={t.label} className="text-sm" title={`${displayLabel(field, t.label)} : ${formatValue(t.value, unit)}`}>
-          <div className="flex justify-between gap-3">
-            <span className="truncate">{displayLabel(field, t.label)}</span>
-            <span className="font-medium tabular-nums">{formatValue(t.value, unit)}</span>
-          </div>
-          <div className="h-1.5 rounded-full bg-muted mt-0.5">
-            <div className="h-1.5 rounded-full" style={{ width: `${Math.max(2, (t.value / max) * 100)}%`, background: color }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Affichage d'un indicateur
-// ---------------------------------------------------------------------------
-
-function Trend({ value, previous, goodWhenUp }: { readonly value: number; readonly previous: number | null; readonly goodWhenUp?: boolean | null }) {
-  const t = trend(value, previous);
-  if (t === null) return <span className="text-xs text-muted-foreground">pas de mois précédent</span>;
-  let tone = "text-muted-foreground";
-  if (goodWhenUp != null && t !== 0) tone = (t > 0) === goodWhenUp ? "text-emerald-600" : "text-rose-600";
-  let Icon = Minus;
-  if (t > 0) Icon = ArrowUpRight;
-  else if (t < 0) Icon = ArrowDownRight;
-  return <span title="Comparé aux mêmes jours du mois précédent" className={`text-xs inline-flex items-center gap-0.5 ${tone}`}><Icon className="w-3 h-3" />{t > 0 ? "+" : ""}{t} % vs mois précédent</span>;
-}
-
-/** Périmètre affiché : tous les domaines (« all ») ou un domaine du référentiel RH. */
-interface Scope { domain: string; data: DomainData | undefined }
-
-function scopedIndicator(query: NsQuery, results: NsResult[], month: string, scope: Scope): Indicator {
-  return scope.domain === "all" ? indicator(query, results, month) : domainIndicator(scope.data, query.key, scope.domain);
-}
-
-function Unavailable({ ind, scoped }: { readonly ind: Exclude<Indicator, { state: "ok" }>; readonly scoped?: boolean }) {
-  if (ind.state === "missing") {
-    return <p className="text-sm text-muted-foreground">{scoped ? "Pas de données pour ce domaine (ou indicateur non découpé par domaine)." : "Pas encore de données pour ce mois."}</p>;
-  }
-  let reason = "erreur de la source";
-  if (ind.httpStatus === 401 || ind.httpStatus === 403) reason = "droit manquant sur le compte de service Netskope";
-  else if (ind.httpStatus === 404) reason = "source absente de ce tenant";
-  else if (ind.httpStatus === 0) reason = "Netskope injoignable";
-  return <p className="text-sm text-amber-600">Source indisponible : {reason}{ind.httpStatus ? ` (${ind.httpStatus})` : ""}.</p>;
-}
-
-function ComexCard({ def, query, results, month, scope }: {
-  readonly def: (typeof COMEX)[number]; readonly query: NsQuery | undefined; readonly results: NsResult[]; readonly month: string; readonly scope: Scope;
-}) {
-  const ind: Indicator = query ? scopedIndicator(query, results, month, scope) : { state: "missing" };
-  const Icon = COMEX_ICON[def.key] ?? Cloud;
-  // Ton de la carte : vert si l'évolution va dans le bon sens, rouge sinon
-  let tone = "hsl(var(--primary))";
-  if (ind.state === "ok" && def.kind === "value" && def.goodWhenUp != null) {
-    const t = trend(ind.value, ind.previous);
-    if (t) tone = (t > 0) === def.goodWhenUp ? "hsl(152 60% 42%)" : "hsl(0 72% 55%)";
-  }
-  if (ind.state !== "ok") tone = "hsl(var(--muted-foreground))";
-  // Courbe du mois : seulement sur tous les domaines (les chiffres par domaine sont mensuels)
-  const days: DayPoint[] = query && scope.domain === "all" ? dailySeries(query, results, month) : [];
-  let points = days.map((d) => ({ day: d.day, value: d.value }));
-  let format = (n: number) => formatValue(n, query?.display.unit);
-  if (def.kind === "share") {
-    points = days.flatMap((d) => { const v = share(d.top, def.pattern); return v === null ? [] : [{ day: d.day, value: v }]; });
-    format = (n) => `${n} %`;
-  } else if (def.kind === "abandon") {
-    points = days.flatMap((d) => { const v = abandonRate(d.top); return v === null ? [] : [{ day: d.day, value: v }]; });
-    format = (n) => `${n.toLocaleString("fr-FR")} %`;
-  }
-  let main: React.ReactNode = "—";
-  let sub: React.ReactNode = <span className="text-xs text-muted-foreground">source indisponible</span>;
-  if (ind.state === "ok") {
-    if (def.kind === "abandon") {
-      const now = abandonRate(ind.top);
-      main = now === null ? "—" : `${now.toLocaleString("fr-FR")} %`;
-      const warned = ind.top?.find((t) => t.label === "useralert")?.value ?? 0;
-      sub = <span className="text-xs text-muted-foreground">sur {formatValue(warned)} avertissements</span>;
-    } else if (def.kind === "share") {
-      const now = share(ind.top, def.pattern);
-      main = now === null ? "—" : `${now} %`;
-      sub = <span className="text-xs text-muted-foreground">sur {formatValue(ind.value)} au total</span>;
-    } else {
-      main = formatValue(ind.value, query?.display.unit);
-      sub = <Trend value={ind.value} previous={ind.previous} goodWhenUp={def.goodWhenUp} />;
-    }
-  }
-  return (
-    <Card className="shadow-sm overflow-hidden border-t-4" style={{ borderTopColor: tone }}>
-      <CardContent className="p-4 space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{def.title}</p>
-          <span className="rounded-md p-1.5" style={{ background: `color-mix(in srgb, ${tone} 15%, transparent)`, color: tone }}><Icon className="w-4 h-4" /></span>
-        </div>
-        <p className="text-2xl font-bold text-foreground">{main}</p>
-        <div className="min-h-4">{sub}</div>
-        <Sparkline points={points} color={tone} label={def.title} format={format} />
-        <p className="text-[11px] text-muted-foreground">{def.hint} · cible : {def.target}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
-function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
-  const ind = scopedIndicator(query, results, month, scope);
-  const color = AXIS_STYLE[query.axis]?.color ?? "hsl(var(--primary))";
-  const days = scope.domain === "all" ? dailySeries(query, results, month) : [];
-  // Nouvelles applications à risque : présentes ce mois, absentes le mois précédent
-  let fresh: string[] | null = null;
-  if (query.key === "shadow_risky_apps" && ind.state === "ok") {
-    const before = scope.domain === "all"
-      ? monthFigure(query, results, previousMonth(month))?.top ?? null
-      : scope.data?.figures[scope.data.previous]?.[query.key]?.[scope.domain]?.top ?? null;
-    fresh = before ? newLabels(ind.top, before) : null;
-  }
-  return (
-    <div className="rounded-lg border border-border p-4 space-y-2 border-l-4" style={{ borderLeftColor: color }}>
-      <p className="text-sm font-semibold text-foreground">{query.label}</p>
-      {ind.state !== "ok" && <Unavailable ind={ind} scoped={scope.domain !== "all"} />}
-      {ind.state === "ok" && !ind.top && (
-        <div className="flex items-baseline gap-3">
-          <span className="text-xl font-bold">{formatValue(ind.value, query.display.unit)}</span>
-          <Trend value={ind.value} previous={ind.previous} />
-        </div>
-      )}
-      {ind.state === "ok" && !ind.top && <Sparkline points={days} color={color} label={query.label} format={(n) => formatValue(n, query.display.unit)} />}
-      {ind.state === "ok" && ind.top && (
-        ind.top.length === 0 ? <p className="text-sm text-muted-foreground">Aucun élément sur la période.</p> : (
-          <div className="space-y-2">
-            <Bars top={ind.top.slice(0, 10)} color={color} field={query.display.label} unit={query.display.unit} />
-            <div className="flex justify-between gap-3 border-t border-border pt-1 text-xs text-muted-foreground">
-              <span>Total</span>
-              <span className="flex items-center gap-2 tabular-nums">{formatValue(ind.value, query.display.unit)} <Trend value={ind.value} previous={ind.previous} /></span>
-            </div>
-            <Sparkline points={days} color={color} label={`${query.label} (total)`} format={(n) => formatValue(n, query.display.unit)} />
-          </div>
-        )
-      )}
-      {query.key === "shadow_risky_apps" && ind.state === "ok" && (
-        <div className="border-t border-border pt-2 text-xs">
-          {fresh === null && <span className="text-muted-foreground">Nouvelles applications à risque : pas de mois précédent pour comparer.</span>}
-          {fresh !== null && fresh.length === 0 && <span className="text-muted-foreground">Aucune nouvelle application à risque ce mois.</span>}
-          {fresh !== null && fresh.length > 0 && (
-            <>
-              <span className="font-semibold text-amber-600">{fresh.length} nouvelle{fresh.length > 1 ? "s" : ""} application{fresh.length > 1 ? "s" : ""} à risque ce mois</span>
-              <span className="text-muted-foreground"> : {fresh.slice(0, 10).join(", ")}{fresh.length > 10 ? "…" : ""}</span>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Diagnostic (RSSI, ?diag=1)
@@ -352,87 +136,6 @@ function NetskopeDiagnostic({ queries }: { readonly queries: NsQuery[] }) {
 // ---------------------------------------------------------------------------
 // Comparaison des domaines
 // ---------------------------------------------------------------------------
-
-const DOMAIN_COLUMNS = [
-  { key: "shadow_risky_volume", title: "Shadow IT à risque", per100: true },
-  { key: "dlp_alerts", title: "Alertes DLP", per100: true },
-  { key: "compromised_credentials", title: "Identifiants compromis", per100: false },
-  { key: "genai_users", title: "Activités IA générative", per100: true },
-  { key: "coaching_decisions", title: "Abandon après avertissement", per100: false, abandon: true },
-] as const;
-
-function DomainTable({ data, byKey, onPick }: {
-  readonly data: DomainData; readonly byKey: Map<string, NsQuery>; readonly onPick: (d: string) => void;
-}) {
-  const domains = domainList(data);
-  const cols = DOMAIN_COLUMNS.filter((c) => byKey.has(c.key));
-  const fig = (key: string, d: string) => data.figures[data.month]?.[key]?.[d];
-  // Tri : Shadow IT à risque pour 100 utilisateurs, du plus exposé au moins exposé
-  const score = (d: string) => perHundred(fig("shadow_risky_volume", d)?.value ?? 0, domainUsers(data, d)) ?? -1;
-  const sorted = [...domains].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : score(b) - score(a)));
-  // Plus haute valeur pour 100 utilisateurs de chaque colonne : longueur des barres
-  const colMax = new Map<string, number>(cols.map((c) => [c.key, Math.max(1, ...domains.map((d) => {
-    const f = fig(c.key, d);
-    if (!f) return 0;
-    return "abandon" in c ? abandonRate(f.top) ?? 0 : (c.per100 ? perHundred(f.value, domainUsers(data, d)) : f.value) ?? 0;
-  }))]));
-  const colColor = (key: string) => AXIS_STYLE[byKey.get(key)?.axis ?? "surface"].color;
-  const cellBar = (key: string, v: number | null) => (v === null ? null : (
-    <div className="h-1 rounded-full bg-muted mt-1 ml-auto w-24"><div className="h-1 rounded-full ml-auto" style={{ width: `${Math.max(2, (v / (colMax.get(key) ?? 1)) * 100)}%`, background: colColor(key) }} /></div>
-  ));
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2"><Users className="w-4 h-4" /> Comparaison des domaines</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Totaux du mois par domaine, et rapportés à 100 utilisateurs actifs pour comparer des domaines de tailles différentes.
-          {data.matchRate !== null && <> {Math.round(data.matchRate * 100)} % de l'activité est rattachée à un domaine du référentiel RH.</>}
-        </p>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Domaine</TableHead>
-              <TableHead className="text-right">Utilisateurs actifs</TableHead>
-              {cols.map((c) => <TableHead key={c.key} className="text-right">{c.title}{c.per100 && <span className="block text-[11px] font-normal">total · pour 100</span>}</TableHead>)}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((d) => {
-              const users = domainUsers(data, d);
-              return (
-                <TableRow key={d} className="cursor-pointer" onClick={() => onPick(d)}>
-                  <TableCell className={`font-medium ${d === UNMATCHED ? "text-muted-foreground italic" : ""}`}>{d}</TableCell>
-                  <TableCell className="text-right tabular-nums">{users.toLocaleString("fr-FR")}</TableCell>
-                  {cols.map((c) => {
-                    const f = fig(c.key, d);
-                    if (!f) return <TableCell key={c.key} className="text-right text-muted-foreground">—</TableCell>;
-                    if ("abandon" in c) {
-                      const a = abandonRate(f.top);
-                      return <TableCell key={c.key} className="text-right tabular-nums">{a === null ? "—" : `${a.toLocaleString("fr-FR")} %`}{cellBar(c.key, a)}</TableCell>;
-                    }
-                    const unit = byKey.get(c.key)?.display.unit;
-                    const p = c.per100 ? perHundred(f.value, users) : null;
-                    return (
-                      <TableCell key={c.key} className="text-right tabular-nums whitespace-nowrap">
-                        {formatValue(f.value, unit)}
-                        {p !== null && <span className="text-muted-foreground"> · {formatValue(p, unit)}</span>}
-                        {cellBar(c.key, c.per100 ? p : f.value)}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-        <p className="text-[11px] text-muted-foreground mt-2">Cliquez sur un domaine pour afficher tout le tableau de bord sur ce périmètre.</p>
-      </CardContent>
-    </Card>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Référentiel RH (RSSI) : e-mail -> domaine, envoyé sous forme d'empreintes
@@ -581,8 +284,10 @@ export default function NetskopePanel() {
   const [domainPicked, setDomainPicked] = useState("all");
   const domain = domainPicked === "all" || domains.includes(domainPicked) ? domainPicked : "all";
   const scope: Scope = { domain, data: domainQuery.data };
+  const [tab, setTab] = useState("synthese");
 
   return (
+    <TooltipProvider>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
@@ -617,36 +322,28 @@ export default function NetskopePanel() {
       )}
 
       {data && results.length > 0 && (
-        <>
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-            {COMEX.map((def) => <ComexCard key={def.key} def={def} query={byKey.get(def.key)} results={results} month={month} scope={scope} />)}
-          </div>
-          {domain === "all" && domainQuery.data && domains.length > 0 && (
-            <DomainTable data={domainQuery.data} byKey={byKey} onPick={setDomainPicked} />
-          )}
-          {AXES.map((axis) => {
-            const own = queries.filter((q) => q.axis === axis.key);
-            if (own.length === 0) return null;
-            const style = AXIS_STYLE[axis.key];
-            return (
-              <Card key={axis.key} className="overflow-hidden border-t-4" style={{ borderTopColor: style.color }}>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <span className="rounded-md p-1.5" style={{ background: `color-mix(in srgb, ${style.color} 15%, transparent)`, color: style.color }}><style.icon className="w-4 h-4" /></span>
-                    {axis.title}
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">{axis.question}</p>
-                </CardHeader>
-                <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {own.map((q) => <QueryFigure key={q.key} query={q} results={results} month={month} scope={scope} />)}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </>
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+          <TabsList className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="synthese">Synthèse</TabsTrigger>
+            {THEMES.map((t) => <TabsTrigger key={t.axis} value={t.axis}>{t.tab}</TabsTrigger>)}
+            <TabsTrigger value="domaines">Domaines</TabsTrigger>
+          </TabsList>
+          <TabsContent value="synthese"><SummaryTab byKey={byKey} results={results} month={month} scope={scope} /></TabsContent>
+          {THEMES.map((t) => (
+            <TabsContent key={t.axis} value={t.axis}>
+              <ThemeTab axis={t.axis} question={AXES.find((a) => a.key === t.axis)?.question ?? ""} queries={queries} results={results} month={month} scope={scope} />
+            </TabsContent>
+          ))}
+          <TabsContent value="domaines" className="space-y-4">
+            {domainQuery.data && domains.length > 0
+              ? <DomainHeatmap data={domainQuery.data} byKey={byKey} onPick={(d) => { setDomainPicked(d); setTab("synthese"); }} />
+              : <Card><CardContent className="p-6 text-sm text-muted-foreground">Pas encore de chiffres par domaine pour ce mois. Ils apparaissent après l'import de la base RH et le calcul suivant.</CardContent></Card>}
+            {role === "rssi" && <RhImport onImported={() => domainQuery.refetch()} />}
+          </TabsContent>
+        </Tabs>
       )}
-
-      {role === "rssi" && <RhImport onImported={() => domainQuery.refetch()} />}
+      {role === "rssi" && data && results.length === 0 && <RhImport onImported={() => domainQuery.refetch()} />}
     </div>
+    </TooltipProvider>
   );
 }

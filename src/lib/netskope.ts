@@ -248,3 +248,159 @@ export function dailySeries(q: NsQuery, results: NsResult[], month: string): Day
     return f ? [{ day, value: f.value, top: f.top }] : [];
   });
 }
+
+// ---------------------------------------------------------------------------
+// Écran par thèmes : forme de chaque indicateur, état des chiffres clés, points d'attention
+// ---------------------------------------------------------------------------
+
+/** Onglets thématiques, dans l'ordre d'affichage. */
+export const THEMES: { axis: NsAxis; tab: string }[] = [
+  { axis: "surface", tab: "Shadow IT" },
+  { axis: "dlp", tab: "Fuites de données" },
+  { axis: "genai", tab: "IA générative" },
+  { axis: "coaching", tab: "Culture cyber" },
+  { axis: "hygiene", tab: "Postes" },
+];
+
+/** Indicateur principal de chaque thème (graphique jour par jour) et classement affiché à côté. */
+export const HERO: Record<NsAxis, { main: string; side?: string }> = {
+  surface: { main: "shadow_risky_volume", side: "shadow_risky_apps" },
+  dlp: { main: "dlp_alerts", side: "dlp_by_app" },
+  genai: { main: "genai_users" },
+  coaching: { main: "coaching_decisions" },
+  hygiene: { main: "clients_status", side: "unmanaged_devices" },
+};
+
+/** Répartitions affichées en barre 100 % : motif de la part « bonne », affichée en premier. */
+export const STACKS: Record<string, RegExp> = {
+  clients_status: /^1$/,
+  managed_apps_share: /^(true|yes|1|managed)$/i,
+  unmanaged_devices: /^managed/i,
+};
+
+export type ChartForm = "bars" | "stack" | "funnel";
+export const formOf = (key: string): ChartForm => (key === "coaching_decisions" ? "funnel" : key in STACKS ? "stack" : "bars");
+
+/** Chiffre d'un jour ou d'un mois pour le graphique principal : volume, part « bonne » ou taux d'abandon. */
+export function heroValue(key: string, fig: { value: number; top: TopEntry[] | null }): number | null {
+  if (formOf(key) === "funnel") return abandonRate(fig.top);
+  if (formOf(key) === "stack") return share(fig.top, STACKS[key]);
+  return fig.value;
+}
+
+export type ComexDef = (typeof COMEX)[number];
+
+/** Chiffre d'une carte de synthèse à partir du chiffre du mois (ou du jour). */
+export function comexValue(def: ComexDef, fig: { value: number; top: TopEntry[] | null } | null | undefined): number | null {
+  if (!fig) return null;
+  if (def.kind === "share") return share(fig.top, def.pattern);
+  if (def.kind === "abandon") return abandonRate(fig.top);
+  return fig.value;
+}
+
+export type Level = "good" | "warn" | "crit" | "info";
+export interface Status { level: Level; text: string }
+
+/**
+ * État d'une carte de synthèse :
+ * - seuils pour les postes protégés (cible 98 %) et les identifiants compromis (cible 0) ;
+ * - sens de l'évolution pour les autres : part en points, volume en %.
+ */
+export function comexStatus(def: ComexDef, now: number | null, previous: number | null): Status | null {
+  if (now === null) return null;
+  if (def.key === "clients_status") {
+    if (now >= 98) return { level: "good", text: "Cible atteinte" };
+    return { level: now >= 95 ? "warn" : "crit", text: "Sous la cible de 98 %" };
+  }
+  if (def.key === "compromised_credentials") return now === 0 ? { level: "good", text: "Aucun" } : { level: "crit", text: `${formatValue(now)} à traiter` };
+  if (def.goodWhenUp == null) return { level: "info", text: "Suivi" };
+  if (previous === null) return null;
+  if (def.kind !== "value") {
+    const delta = now - previous;
+    if (Math.abs(delta) < 1) return { level: "info", text: "Stable" };
+    const good = (delta > 0) === def.goodWhenUp;
+    return { level: good ? "good" : "warn", text: delta > 0 ? "En hausse" : "En baisse" };
+  }
+  const t = trend(now, previous);
+  if (t === null || Math.abs(t) < 10) return { level: "info", text: "Stable" };
+  const good = (t > 0) === def.goodWhenUp;
+  if (!good && Math.abs(t) < 20) return { level: "info", text: t > 0 ? "En hausse" : "En baisse" };
+  return { level: good ? "good" : "warn", text: t > 0 ? "En hausse" : "En baisse" };
+}
+
+/** Évolution lisible : « +3 pts » pour une part, « −12 % » pour un volume. */
+export function evolutionText(def: ComexDef, now: number | null, previous: number | null): string | null {
+  if (now === null || previous === null) return null;
+  if (def.kind !== "value") {
+    const d = Math.round((now - previous) * 10) / 10;
+    return `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toLocaleString("fr-FR")} pt${Math.abs(d) >= 2 ? "s" : ""}`;
+  }
+  const t = trend(now, previous);
+  return t === null ? null : `${t > 0 ? "+" : t < 0 ? "−" : ""}${Math.abs(t)} %`;
+}
+
+export interface Attention { level: Level; title: string; text: string }
+
+/**
+ * Points d'attention du mois, du plus grave au plus rassurant : cartes en alerte ou à
+ * surveiller, nouvelles applications à risque, puis au plus deux bonnes tendances.
+ */
+export function attentionPoints(cards: { def: ComexDef; shown: string; status: Status | null; evolution: string | null }[], extra: { newApps: string[] | null; credentialsTop: TopEntry[] | null }): Attention[] {
+  const out: Attention[] = [];
+  for (const c of cards) {
+    if (!c.status || (c.status.level !== "crit" && c.status.level !== "warn")) continue;
+    let text = c.evolution ? `${c.evolution} par rapport aux mêmes jours du mois précédent.` : "";
+    if (c.def.key === "compromised_credentials") {
+      const first = extra.credentialsTop?.[0];
+      text = `Réinitialisation des mots de passe à lancer${first ? `, surtout sur ${first.label} (${formatValue(first.value)})` : ""}.`;
+    } else if (c.def.key === "clients_status") {
+      text = "Des postes échappent au filtrage web et cloud : client absent, arrêté ou non déclaré.";
+    }
+    out.push({ level: c.status.level, title: `${c.def.title} : ${c.shown}`, text });
+  }
+  if (extra.newApps?.length) {
+    const n = extra.newApps.length;
+    out.push({
+      level: "warn",
+      title: `${n} nouvelle${n > 1 ? "s" : ""} application${n > 1 ? "s" : ""} à risque`,
+      text: `${extra.newApps.slice(0, 3).join(", ")}${n > 3 ? "…" : ""} : à bloquer, encadrer ou remplacer par un outil validé.`,
+    });
+  }
+  const goods = cards.filter((c) => c.status?.level === "good" && c.evolution).slice(0, 2);
+  for (const c of goods) out.push({ level: "good", title: `${c.def.title} : ${c.shown}`, text: `${c.evolution} par rapport aux mêmes jours du mois précédent.` });
+  const rank: Record<Level, number> = { crit: 0, warn: 1, info: 2, good: 3 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+// ---------------------------------------------------------------------------
+// Aide : ce que mesure chaque indicateur, d'où vient le chiffre, comment le lire
+// ---------------------------------------------------------------------------
+
+export const COMEX_HELP: Record<string, string> = {
+  clients_status: "Part des postes dont le client Netskope est actif, d'après l'état des clients remonté par Netskope (dernier jour du mois). Un poste sans client actif échappe au filtrage web et cloud. Cible : plus de 98 %.",
+  shadow_risky_volume: "Volume de données envoyé vers des applications cloud que Netskope note « faible » ou « bas » en confiance (indice CCI inférieur à 50). Ces services n'offrent pas de garanties suffisantes sur les données confiées : à faire baisser.",
+  managed_apps_share: "Part de l'activité cloud qui passe par des applications validées et administrées par l'entreprise. Plus elle est haute, moins les données partent vers des outils non maîtrisés.",
+  compromised_credentials: "Comptes de l'entreprise dont l'identifiant et le mot de passe ont été vus dans une fuite publique (alertes « identifiant compromis » de Netskope). Chaque cas demande une réinitialisation du mot de passe. Cible : aucun non traité.",
+  threats_blocked: "Malwares, sites malveillants et tentatives d'intrusion bloqués par Netskope sur le mois. C'est un indicateur de suivi : il montre ce que la protection a évité, pas un niveau de risque.",
+  coaching_decisions: "Part des messages d'avertissement Netskope après lesquels l'utilisateur renonce à son action. Calcul : 1 − (a poursuivi + a contourné) ÷ avertis. Plus elle est haute, plus les messages changent les comportements.",
+};
+
+export const QUERY_HELP: Record<string, string> = {
+  shadow_risky_volume: "Données envoyées chaque jour vers des applications à confiance faible ou basse (indice CCI de Netskope inférieur à 50). Un pic isolé signale souvent un envoi massif ponctuel : à rapprocher du classement des applications.",
+  shadow_risky_apps: "Applications à confiance faible ou basse qui reçoivent le plus de données ce mois. Une application qui apparaît pour la première fois mérite une décision : bloquer, encadrer ou proposer une alternative validée.",
+  threats_blocked: "Menaces arrêtées par Netskope, par type : sites malveillants, malwares, tentatives d'intrusion. Une hausse forte peut signaler une campagne en cours.",
+  compromised_credentials: "Identifiants de l'entreprise retrouvés dans des fuites publiques, par application concernée. Chaque compte doit voir son mot de passe réinitialisé, et l'authentification forte vérifiée.",
+  managed_apps_share: "Répartition de l'activité cloud entre applications gérées par l'entreprise et applications non gérées. L'objectif est de faire grandir la part gérée.",
+  uba_alerts: "Comportements inhabituels détectés par l'analyse comportementale de Netskope (UBA) : téléchargements massifs, connexions depuis des lieux inhabituels, etc. Chaque alerte est à qualifier par l'équipe sécurité.",
+  dlp_alerts: "Alertes de prévention des fuites de données (DLP) chaque jour, et leur répartition par action : bloqué, alerte seule, avertissement. Une hausse des alertes non bloquées peut justifier de durcir une règle.",
+  dlp_by_app: "Applications par lesquelles des données sensibles ont tenté de sortir (messagerie, stockage, transfert de fichiers). Elle montre les canaux à encadrer en priorité.",
+  dlp_incident_severity: "Incidents DLP du mois selon leur sévérité. Les incidents de sévérité haute sont à traiter en premier.",
+  genai_users: "Activités vers des outils d'IA générative, chaque jour et par outil. Elle montre quels outils sont réellement utilisés, pour orienter vers ceux qui sont validés.",
+  genai_dlp: "Envois de données sensibles détectés vers des outils d'IA générative, par outil. Chaque cas est une donnée de l'entreprise potentiellement réutilisée par un service externe.",
+  coaching_decisions: "Réactions des utilisateurs aux messages d'avertissement Netskope : renoncer, poursuivre quand même, ou contourner avec une justification. Le graphique jour par jour montre le taux d'abandon.",
+  clients_status: "Postes selon l'état du client Netskope (actif, inactif, inconnu), et part de postes protégés chaque jour. Les postes inactifs ou inconnus sont à faire vérifier par l'équipe poste de travail.",
+  unmanaged_devices: "Activité cloud selon que l'appareil est géré par l'entreprise ou non. Une part importante d'appareils non gérés signifie des données de l'entreprise sur des équipements non maîtrisés.",
+};
+
+export const DOMAIN_HELP = "Chiffres du mois par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";
+export const ATTENTION_HELP = "Sélection automatique : cartes de synthèse sous leur cible ou qui évoluent dans le mauvais sens (au moins 20 % pour un volume), nouvelles applications à risque, puis les bonnes tendances.";

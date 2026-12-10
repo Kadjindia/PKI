@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -152,5 +152,45 @@ describe("netskope catalogue épuré", () => {
     const { COMEX, share } = await import("@/lib/netskope");
     const def = COMEX.find((c) => c.key === "managed_apps_share")!;
     expect("pattern" in def && share([{ label: "true", value: 70 }, { label: "false", value: 30 }], def.pattern)).toBe(70);
+  });
+});
+
+describe("écran par thèmes", () => {
+  const def = (key: string) => COMEX.find((c) => c.key === key)!;
+  it("donne l'état des cartes de synthèse", () => {
+    expect(comexStatus(def("clients_status"), 99, 97)).toEqual({ level: "good", text: "Cible atteinte" });
+    expect(comexStatus(def("clients_status"), 96, null)?.level).toBe("warn");
+    expect(comexStatus(def("clients_status"), 90, null)?.level).toBe("crit");
+    expect(comexStatus(def("compromised_credentials"), 28, 20)).toEqual({ level: "crit", text: "28 à traiter" });
+    expect(comexStatus(def("shadow_risky_volume"), 88, 100)).toEqual({ level: "good", text: "En baisse" });
+    expect(comexStatus(def("shadow_risky_volume"), 130, 100)).toEqual({ level: "warn", text: "En hausse" });
+    expect(comexStatus(def("shadow_risky_volume"), 115, 100)?.level).toBe("info");
+    expect(comexStatus(def("managed_apps_share"), 75, 78)).toEqual({ level: "warn", text: "En baisse" });
+    expect(comexStatus(def("threats_blocked"), 5, 1)?.text).toBe("Suivi");
+    expect(comexStatus(def("shadow_risky_volume"), 5, null)).toBeNull();
+  });
+  it("écrit l'évolution en points ou en %", () => {
+    expect(evolutionText(def("managed_apps_share"), 78, 75)).toBe("+3 pts");
+    expect(evolutionText(def("shadow_risky_volume"), 88, 100)).toBe("−12 %");
+  });
+  it("classe les points d'attention du plus grave au plus rassurant", () => {
+    const cards = [
+      { def: def("shadow_risky_volume"), shown: "48 Go", status: { level: "good" as const, text: "En baisse" }, evolution: "−12 %" },
+      { def: def("clients_status"), shown: "97 %", status: { level: "warn" as const, text: "Sous la cible" }, evolution: "+1 pt" },
+      { def: def("compromised_credentials"), shown: "28", status: { level: "crit" as const, text: "28 à traiter" }, evolution: "+40 %" },
+    ];
+    const pts = attentionPoints(cards, { newApps: ["iLovePDF"], credentialsTop: [{ label: "LinkedIn", value: 21 }] });
+    expect(pts.map((p) => p.level)).toEqual(["crit", "warn", "warn", "good"]);
+    expect(pts[0].text).toContain("LinkedIn (21)");
+    expect(pts[2].title).toBe("1 nouvelle application à risque");
+  });
+  it("prépare le graphique principal selon la forme", () => {
+    expect(heroValue("coaching_decisions", { value: 0, top: [{ label: "useralert", value: 100 }, { label: "proceed", value: 20 }] })).toBe(80);
+    expect(heroValue("clients_status", { value: 0, top: [{ label: "1", value: 97 }, { label: "0", value: 3 }] })).toBe(97);
+    expect(heroValue("dlp_alerts", { value: 12, top: [] })).toBe(12);
+  });
+  it("a un texte d'aide pour chaque indicateur", () => {
+    for (const c of COMEX) expect(COMEX_HELP[c.key]).toBeTruthy();
+    for (const k of ["shadow_risky_volume", "shadow_risky_apps", "threats_blocked", "compromised_credentials", "managed_apps_share", "uba_alerts", "dlp_alerts", "dlp_by_app", "dlp_incident_severity", "genai_users", "genai_dlp", "coaching_decisions", "clients_status", "unmanaged_devices"]) expect(QUERY_HELP[k]).toBeTruthy();
   });
 });
