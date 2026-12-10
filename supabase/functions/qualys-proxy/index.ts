@@ -35,7 +35,9 @@ const CRON_SECRET = Deno.env.get("POSTURE_CRON_SECRET");
 // ---------------------------------------------------------------------------
 
 const HOST_PAGE = 1000; // actifs par page de la liste des actifs (~1 s par actif chez Qualys)
-const DETECTION_PAGE = 100; // actifs par page de vulnérabilités (sévérités 3 à 5 : pages de taille comparable à 150 actifs en 4-5)
+// Actifs par page de vulnérabilités. Certains actifs portent ~2 000 vulnérabilités (1,5 Mo chacun) :
+// une page de 100 actifs a atteint 41,5 Mo et n'a jamais été rangée par pg_net.
+const DETECTION_PAGE = 50;
 const KB_CHUNK = 400; // vulnérabilités par appel à la base de connaissances (réduit si Qualys est trop lent)
 const KB_MIN_CHUNK = 25;
 // Finalisation du détail : actifs par lot d'indicateurs, lignes supprimées par table et par appel
@@ -395,7 +397,7 @@ async function knownHostIds(admin: Admin, snapId: string): Promise<number[]> {
 
 /**
  * Page qui ne revient pas (trop longue à produire, trop lourde ou illisible) : on redemande
- * moins d'actifs à la fois (100 → 25 → 6 → 1). À un seul actif, après MAX_ATTEMPTS échecs,
+ * moins d'actifs à la fois (50 → 12 → 3 → 1). À un seul actif, après MAX_ATTEMPTS échecs,
  * cet actif est ignoré et noté : la photo se termine sans lui au lieu d'échouer.
  */
 async function shrinkLane(admin: Admin, snapId: string, state: Row, lane: Row): Promise<void> {
@@ -451,9 +453,9 @@ async function readLane(admin: Admin, snapId: string, state: Row, lane: Row, i: 
   lane.page++;
   state.pages++;
   lane.next = nextPageUrl(content, QUALYS_BASE_URL);
-  // Passage difficile franchi : la taille des pages remonte progressivement
+  // Passage difficile franchi : la taille des pages remonte doucement (un passage lourd est souvent long)
   if (lane.next && (lane.limit ?? DETECTION_PAGE) < DETECTION_PAGE) {
-    lane.limit = Math.min(DETECTION_PAGE, lane.limit * 4);
+    lane.limit = Math.min(DETECTION_PAGE, lane.limit * 2);
     lane.next = withPageSize(lane.next, lane.limit);
   }
   if (!lane.next) lane.done = true;

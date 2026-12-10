@@ -400,7 +400,7 @@ function withParam(url: string, name: string, value: string | number): string {
 /** Même lecture, avec un autre nombre d'actifs par page. */
 export const withPageSize = (url: string, size: number) => withParam(url, "truncation_limit", Math.max(1, Math.floor(size)));
 
-/** Taille de page réduite après une page qui ne revient pas : 100 → 25 → 6 → 1. */
+/** Taille de page réduite après une page qui ne revient pas : 50 → 12 → 3 → 1. */
 export const smallerPage = (size: number) => Math.max(1, Math.floor(size / 4));
 
 /**

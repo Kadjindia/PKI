@@ -41,9 +41,10 @@ ancienne.
   instances personnelles. L'indicateur de synthèse « Fuites bloquées » devient « Identifiants
   compromis ».
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
-  nuit. La lecture redemande moins d'actifs à la fois (100, puis 25, 6 et 1) ; un actif qui
-  bloque encore seul est ignoré, et l'écran Qualys indique le nombre d'actifs non lus cette
-  nuit-là (leurs identifiants au survol).
+  nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
+  une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
+  actif qui bloque encore seul est ignoré, et l'écran Qualys indique le nombre d'actifs non lus
+  cette nuit-là (leurs identifiants au survol).
 
 ### Limites connues
 
