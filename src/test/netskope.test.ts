@@ -120,3 +120,17 @@ describe("netskope par domaine", () => {
     expect(perHundred(1, 0)).toBeNull();
   });
 });
+
+describe("netskope catalogue épuré", () => {
+  it("repère les applications apparues ce mois", async () => {
+    const { newLabels } = await import("@/lib/netskope");
+    expect(newLabels([{ label: "A", value: 3 }, { label: "B", value: 1 }], [{ label: "A", value: 9 }])).toEqual(["B"]);
+    expect(newLabels([{ label: "A", value: 3 }], null)).toBeNull();
+  });
+
+  it("part des applications gérées", async () => {
+    const { COMEX, share } = await import("@/lib/netskope");
+    const def = COMEX.find((c) => c.key === "managed_apps_share")!;
+    expect("pattern" in def && share([{ label: "true", value: 70 }, { label: "false", value: 30 }], def.pattern)).toBe(70);
+  });
+});

@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   AXES, COMEX, UNMATCHED, abandonRate, availableMonths, displayLabel, domainIndicator, domainList, domainUsers,
-  formatValue, indicator, perHundred, share, trend,
+  formatValue, indicator, monthFigure, newLabels, perHundred, previousMonth, share, trend,
   type DomainData, type Indicator, type NsQuery, type NsResult,
 } from "@/lib/netskope";
 
@@ -106,8 +106,14 @@ function ComexCard({ def, query, results, month, scope }: {
 
 function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
   const ind = scopedIndicator(query, results, month, scope);
-  const unqualified = query.key === "dlp_incident_verdicts" && ind.state === "ok" && !!ind.top?.length
-    && ind.top.every((t) => t.label === "new");
+  // Nouvelles applications à risque : présentes ce mois, absentes le mois précédent
+  let fresh: string[] | null = null;
+  if (query.key === "shadow_risky_apps" && ind.state === "ok") {
+    const before = scope.domain === "all"
+      ? monthFigure(query, results, previousMonth(month))?.top ?? null
+      : scope.data?.figures[scope.data.previous]?.[query.key]?.[scope.domain]?.top ?? null;
+    fresh = before ? newLabels(ind.top, before) : null;
+  }
   return (
     <div className="rounded-lg border border-border p-4 space-y-2">
       <p className="text-sm font-semibold text-foreground">{query.label}</p>
@@ -134,8 +140,17 @@ function QueryFigure({ query, results, month, scope }: { readonly query: NsQuery
           </ul>
         )
       )}
-      {unqualified && (
-        <p className="text-xs text-amber-600">Incidents non qualifiés dans Netskope : taux de faux positifs non calculable.</p>
+      {query.key === "shadow_risky_apps" && ind.state === "ok" && (
+        <div className="border-t border-border pt-2 text-xs">
+          {fresh === null && <span className="text-muted-foreground">Nouvelles applications à risque : pas de mois précédent pour comparer.</span>}
+          {fresh !== null && fresh.length === 0 && <span className="text-muted-foreground">Aucune nouvelle application à risque ce mois.</span>}
+          {fresh !== null && fresh.length > 0 && (
+            <>
+              <span className="font-semibold text-amber-600">{fresh.length} nouvelle{fresh.length > 1 ? "s" : ""} application{fresh.length > 1 ? "s" : ""} à risque ce mois</span>
+              <span className="text-muted-foreground"> : {fresh.slice(0, 10).join(", ")}{fresh.length > 10 ? "…" : ""}</span>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
@@ -244,8 +259,8 @@ function NetskopeDiagnostic({ queries }: { readonly queries: NsQuery[] }) {
 const DOMAIN_COLUMNS = [
   { key: "shadow_risky_volume", title: "Shadow IT à risque", per100: true },
   { key: "dlp_alerts", title: "Alertes DLP", per100: true },
-  { key: "genai_users", title: "Activités IA générative", per100: true },
   { key: "compromised_credentials", title: "Identifiants compromis", per100: false },
+  { key: "genai_users", title: "Activités IA générative", per100: true },
   { key: "coaching_decisions", title: "Abandon après avertissement", per100: false, abandon: true },
 ] as const;
 

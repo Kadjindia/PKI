@@ -211,7 +211,9 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
 ### Netskope : découpage par domaine (évolution)
 
 1. **Migration (RSSI, Studio)** : `supabase/migrations/20261210090000_netskope_domaines.sql`
-   (table `rh_domaines`, colonnes `split_domain`, `by_domain`, `match_rate`).
+   (table `rh_domaines`, colonnes `split_domain`, `by_domain`, `match_rate`). Elle épure aussi
+   le catalogue : 14 requêtes au lieu de 16 (voir les notes de version). Contrôle :
+   `SELECT count(*) FROM public.netskope_queries;` doit renvoyer 14.
 2. **Ticket DSI** : remplacer le dossier `netskope-proxy` (il contient désormais `index.ts` et
    `domains.ts`), puis `docker compose up -d --force-recreate functions`. Aucune nouvelle
    variable.

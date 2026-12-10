@@ -33,6 +33,13 @@ ancienne.
   100 utilisateurs actifs), avec le taux d'activité rattachée. Seules l'empreinte de l'e-mail
   (calculée dans le navigateur) et le domaine sont stockés ; seuls des totaux par domaine sont
   enregistrés.
+- Netskope : catalogue recentré sur les indicateurs de décision. Ajouts : applications gérées
+  (part de l'activité, indicateur de synthèse), appareils non gérés, comportements anormaux
+  (UBA), alertes DLP par application, incidents DLP par sévérité, nouvelles applications à
+  risque du mois. Retraits : versions du client, Private Access (publishers et applications
+  privées), envois DLP bloqués par canal, incidents par statut, marquage « non validée » et
+  instances personnelles. L'indicateur de synthèse « Fuites bloquées » devient « Identifiants
+  compromis ».
 
 ### Limites connues
 

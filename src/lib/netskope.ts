@@ -133,11 +133,21 @@ const LABELS: Record<string, Record<string, string>> = {
   user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
   status: { new: "Nouveau (non traité)" },
+  managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
+  device_classification: { "": "Non classé" },
+  dlp_incident_severity: { "": "Non renseignée" },
 };
 
 /** Libellé lisible d'une valeur Netskope, selon le champ de regroupement. */
 export function displayLabel(field: string | undefined, value: string): string {
   return (field && LABELS[field]?.[value]) ?? (value === "" ? "—" : value);
+}
+
+/** Libellés apparus ce mois (absents du mois précédent) ; null sans mois précédent. */
+export function newLabels(current: TopEntry[] | null, previous: TopEntry[] | null): string[] | null {
+  if (!current || !previous) return null;
+  const before = new Set(previous.map((t) => t.label));
+  return current.filter((t) => !before.has(t.label)).map((t) => t.label);
 }
 
 /** Évolution en % par rapport au mois précédent (null si non calculable). */
@@ -160,8 +170,8 @@ export const formatValue = (n: number, unit?: string) => (unit === "bytes" ? for
 export const COMEX = [
   { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^1$/, target: "> 98 %", goodWhenUp: true },
   { key: "shadow_risky_volume", title: "Shadow IT à risque", hint: "Volume envoyé vers des applications à confiance faible", kind: "value" as const, target: "En baisse", goodWhenUp: false },
-  { key: "genai_users", title: "IA générative", hint: "Activités vers les outils d'IA générative", kind: "value" as const, target: "Sur l'outil validé", goodWhenUp: null },
-  { key: "dlp_by_channel", title: "Fuites bloquées", hint: "Envois de données sensibles bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
+  { key: "managed_apps_share", title: "Applications gérées", hint: "Part de l'activité cloud vers des applications gérées", kind: "share" as const, pattern: /^(true|yes|1|managed)$/i, target: "En hausse", goodWhenUp: true },
+  { key: "compromised_credentials", title: "Identifiants compromis", hint: "Comptes dont les identifiants ont fuité (mot de passe à réinitialiser)", kind: "value" as const, target: "0 non traité", goodWhenUp: false },
   { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares, sites malveillants et intrusions bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
   { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des avertissements après lesquels l'utilisateur renonce", kind: "abandon" as const, target: "En hausse", goodWhenUp: true },
 ];
