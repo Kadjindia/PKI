@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   tag, qualysError, nextPageUrl, hostsPage, detectionsPage, fixedPage, kbPage, buildResults, summaryOf, vulnIndex, assetType, medianOf,
-  policiesPage, posturePage, mergePosture, isEol, isEolOs, deadline, isPublicIp, csamPage, wasPage, splitHosts, mergeFixedRows, fixedRowsOfPages, qualysDate, leaves, kbDetails, wasAppsPage, trimJson,
+  policiesPage, posturePage, mergePosture, isEol, isEolOs, deadline, isPublicIp, csamPage, wasPage, splitHosts, mergeFixedRows, fixedRowsOfPages, qualysDate, leaves, kbDetails, wasAppsPage, trimJson, withPageSize, smallerPage, skipHost,
 } from "../../supabase/functions/qualys-proxy/parse";
 import { gatewayUrl } from "../../supabase/functions/qualys-proxy/gateway";
 import { remediationProgress, trendOver } from "../lib/qualys";
@@ -493,5 +493,29 @@ describe("conformité paginée par enregistrement", () => {
       { kind: "pcmeta", agg: { done: ["7"], total: 1, stopped: false } },
     ], Date.parse("2026-11-24T00:00:00Z"));
     expect(r.compliance.policies[0]).toMatchObject({ id: "7", hosts: 3, compliantHosts: 2, passed: 4, failed: 1 });
+  });
+});
+
+describe("page de vulnérabilités qui ne revient pas", () => {
+  const url = "https://q.example/api/5.0/fo/asset/host/vm/detection/?action=list&truncation_limit=100&id_max=50&id_min=20";
+  it("réduit la taille de page jusqu'à un seul actif", () => {
+    expect([100, 25, 6, 1].map(smallerPage)).toEqual([25, 6, 1, 1]);
+    expect(withPageSize(url, 6)).toBe(url.replace("truncation_limit=100", "truncation_limit=6"));
+    expect(withPageSize("https://q.example/x?action=list", 1)).toBe("https://q.example/x?action=list&truncation_limit=1");
+  });
+  it("ignore le premier actif de la plage et reprend juste après", () => {
+    const r = skipHost(withPageSize(url, 1), [10, 35, 22, 60, 48], 1);
+    expect(r.skipped).toBe(22);
+    expect(r.next).toContain("id_min=23");
+    expect(r.next).toContain("id_max=50");
+    expect(r.next).toContain("truncation_limit=1");
+  });
+  it("termine la plage quand l'actif ignoré est le dernier", () => {
+    expect(skipHost(url, [10, 48, 60], 1)).toEqual({ skipped: 48, next: null });
+    expect(skipHost(url, [10, 60], 1)).toEqual({ skipped: null, next: null });
+  });
+  it("part du début quand l'adresse n'a pas encore de borne basse", () => {
+    const r = skipHost("https://q.example/x?action=list&truncation_limit=1&id_max=50", [7, 9], 1);
+    expect(r).toEqual({ skipped: 7, next: "https://q.example/x?action=list&truncation_limit=1&id_max=50&id_min=8" });
   });
 });

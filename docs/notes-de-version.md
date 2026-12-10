@@ -40,6 +40,10 @@ ancienne.
   privées), envois DLP bloqués par canal, incidents par statut, marquage « non validée » et
   instances personnelles. L'indicateur de synthèse « Fuites bloquées » devient « Identifiants
   compromis ».
+- Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
+  nuit. La lecture redemande moins d'actifs à la fois (100, puis 25, 6 et 1) ; un actif qui
+  bloque encore seul est ignoré, et l'écran Qualys indique le nombre d'actifs non lus cette
+  nuit-là (leurs identifiants au survol).
 
 ### Limites connues
 
