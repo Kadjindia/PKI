@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ArrowDownRight, ArrowUpRight, Cloud, Copy, Loader2, Minus, Play, Stethoscope, Upload, Users } from "lucide-react";
-import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -16,6 +15,7 @@ import {
   formatValue, indicator, monthFigure, newLabels, perHundred, previousMonth, share, trend,
   type DomainData, type Indicator, type NsQuery, type NsResult,
 } from "@/lib/netskope";
+import { parseRhFile, type SheetRow } from "@/lib/rhFile";
 
 // ---------------------------------------------------------------------------
 // Accès à la fonction netskope-proxy
@@ -341,7 +341,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function RhImport({ onImported }: { readonly onImported: () => void }) {
   const status = useQuery({ queryKey: ["netskope-rh"], queryFn: () => callProxy<RhStatus>({ action: "rh_status" }) });
-  const [sheet, setSheet] = useState<Record<string, unknown>[] | null>(null);
+  const [sheet, setSheet] = useState<SheetRow[] | null>(null);
   const [fileName, setFileName] = useState("");
   const [emailCol, setEmailCol] = useState("");
   const [domainCol, setDomainCol] = useState("");
@@ -356,15 +356,15 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
 
   const readFile = async (file: File) => {
     try {
-      const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+      const rows = parseRhFile(file.name, new Uint8Array(await file.arrayBuffer()));
+      if (rows.length === 0) throw new Error("vide");
       setSheet(rows);
       setFileName(file.name);
       const cols = rows[0] ? Object.keys(rows[0]) : [];
       setEmailCol(cols.find((c) => /mail/i.test(c)) ?? "");
       setDomainCol(cols.find((c) => /domaine|direction/i.test(c)) ?? "");
     } catch {
-      toast.error("Fichier illisible : attendu un classeur Excel (.xlsx) ou CSV");
+      toast.error("Fichier illisible ou vide : attendu un fichier Excel (.xlsx) ou CSV avec une ligne d'en-tête");
     }
   };
 
@@ -396,7 +396,8 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
         <CardTitle className="text-base flex items-center gap-2"><Upload className="w-4 h-4" /> Référentiel RH (découpage par domaine)</CardTitle>
         <p className="text-sm text-muted-foreground">
           Seules l'empreinte de l'e-mail (calculée dans votre navigateur) et le domaine sont envoyés : aucune adresse ni aucun nom n'est stocké.
-          Le découpage est appliqué au calcul suivant, sur les 7 derniers jours puis chaque jour.
+          Fichier Excel (.xlsx) ou CSV (séparateur point-virgule, virgule ou tabulation). Le découpage est appliqué au calcul
+          suivant, sur les 7 derniers jours puis chaque jour.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -407,7 +408,7 @@ function RhImport({ onImported }: { readonly onImported: () => void }) {
             : <span className="text-muted-foreground">Aucun référentiel importé.</span>}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="file" accept=".xlsx,.xls,.csv" className="w-80" aria-label="Fichier RH"
+          <Input type="file" accept=".xlsx,.xls,.csv,.txt" className="w-80" aria-label="Fichier RH"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
           {fileName && <span className="text-xs text-muted-foreground">{fileName} · {sheet?.length.toLocaleString("fr-FR")} lignes</span>}
         </div>

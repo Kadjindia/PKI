@@ -29,7 +29,7 @@ ancienne.
   indicateur « identifiants compromis » ; taux d'abandon après avertissement calculé comme
   1 − (poursuivi + contourné) / avertis.
 - Netskope : indicateurs par domaine, à partir de la base RH importée par le RSSI (onglet
-  Netskope). Filtre « Périmètre » et tableau de comparaison des domaines (totaux et valeurs pour
+  Netskope, fichier Excel ou CSV). Filtre « Périmètre » et tableau de comparaison des domaines (totaux et valeurs pour
   100 utilisateurs actifs), avec le taux d'activité rattachée. Seules l'empreinte de l'e-mail
   (calculée dans le navigateur) et le domaine sont stockés ; seuls des totaux par domaine sont
   enregistrés.
