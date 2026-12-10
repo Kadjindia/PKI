@@ -92,12 +92,25 @@ export function monthFigure(q: NsQuery, results: NsResult[], month: string): { v
   return { value: top.reduce((s, t) => s + t.value, 0), top };
 }
 
+/**
+ * Résultats du mois précédent ramenés aux mêmes jours que le mois en cours (du 1er au dernier
+ * jour calculé) : un mois commencé n'est pas comparé à un mois complet. Sans effet pour les
+ * chiffres mensuels ou « dernière valeur ».
+ */
+export function samePeriodBefore(q: NsQuery, own: NsResult[], month: string): NsResult[] {
+  const agg = q.display.agg ?? (q.period === "month" ? "last" : "sum");
+  if (q.period !== "day" || agg !== "sum") return own;
+  const lastDay = Math.max(0, ...own.filter((r) => r.status === "done" && monthOf(r.period_start) === month).map((r) => Number(r.period_start.slice(8, 10))));
+  const before = previousMonth(month);
+  return own.filter((r) => monthOf(r.period_start) !== before || Number(r.period_start.slice(8, 10)) <= lastDay);
+}
+
 /** Indicateur d'une requête pour un mois : valeur, mois précédent, ou raison de son absence. */
 export function indicator(q: NsQuery, results: NsResult[], month: string): Indicator {
   const own = results.filter((r) => r.query_key === q.key);
   const current = monthFigure(q, own, month);
   if (current) {
-    return { state: "ok", value: current.value, top: current.top, previous: monthFigure(q, own, previousMonth(month))?.value ?? null, month };
+    return { state: "ok", value: current.value, top: current.top, previous: monthFigure(q, samePeriodBefore(q, own, month), previousMonth(month))?.value ?? null, month };
   }
   const sorted = [...own].sort((a, b) => a.period_start.localeCompare(b.period_start));
   const last = sorted[sorted.length - 1];
@@ -217,3 +230,21 @@ export function domainUsers(data: DomainData | null | undefined, domain: string)
 
 /** Valeur ramenée à 100 utilisateurs (null sans utilisateur). */
 export const perHundred = (value: number, users: number): number | null => (users > 0 ? Math.round((value / users) * 1000) / 10 : null);
+
+// ---------------------------------------------------------------------------
+// Courbes : chiffres jour par jour du mois
+// ---------------------------------------------------------------------------
+
+export interface DayPoint { day: string; value: number; top: TopEntry[] | null }
+
+/** Chiffre de chaque jour calculé du mois (requêtes journalières seulement), dans l'ordre des dates. */
+export function dailySeries(q: NsQuery, results: NsResult[], month: string): DayPoint[] {
+  if (q.period !== "day") return [];
+  const days = [...new Set(results
+    .filter((r) => r.query_key === q.key && r.status === "done" && r.result && monthOf(r.period_start) === month)
+    .map((r) => r.period_start.slice(0, 10)))].sort();
+  return days.flatMap((day) => {
+    const f = monthFigure({ ...q, display: { ...q.display, agg: "sum" } }, results.filter((r) => r.period_start.slice(0, 10) === day), month);
+    return f ? [{ day, value: f.value, top: f.top }] : [];
+  });
+}
