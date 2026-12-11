@@ -146,6 +146,7 @@ const LABELS: Record<string, Record<string, string>> = {
   user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
   status: { new: "Nouveau (non traité)" },
+  alert_type: { malsite: "Site malveillant", malware: "Logiciel malveillant", ips: "Intrusion (IPS)", "compromised credential": "Identifiant compromis", dlp: "DLP", uba: "Comportement anormal" },
   managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
   device_classification: { managed: "Géré", unmanaged: "Non géré", "": "Non classé" },
   dlp_incident_severity: { critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse", info: "Information", informational: "Information", "": "Non renseignée" },
@@ -178,6 +179,37 @@ export function formatBytes(n: number): string {
 }
 
 export const formatValue = (n: number, unit?: string) => (unit === "bytes" ? formatBytes(n) : n.toLocaleString("fr-FR"));
+
+/** Nombre court pour les axes et le centre des anneaux : 18,1 M, 750 k. */
+export function formatCompact(n: number, unit?: string): string {
+  if (unit === "bytes") return formatBytes(n);
+  const a = Math.abs(n);
+  const f = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: v < 10 ? 1 : 0 });
+  if (a >= 1_000_000) return `${f(n / 1_000_000)} M`;
+  if (a >= 10_000) return `${f(n / 1_000)} k`;
+  return n.toLocaleString("fr-FR");
+}
+
+/** Ce que compte chaque requête (pour écrire « 18 132 874 actions » et non un nombre nu). */
+export const COUNT_NOUN: Record<string, string> = {
+  shadow_risky_volume: "données envoyées",
+  shadow_risky_apps: "données envoyées",
+  threats_blocked: "menaces bloquées",
+  compromised_credentials: "alertes d'identifiant compromis",
+  uba_alerts: "alertes",
+  managed_apps_share: "actions cloud",
+  dlp_alerts: "alertes DLP",
+  dlp_by_app: "alertes DLP",
+  dlp_incident_severity: "incidents",
+  genai_users: "actions",
+  genai_dlp: "alertes DLP",
+  coaching_decisions: "événements",
+  clients_status: "postes",
+  unmanaged_devices: "actions cloud",
+};
+
+/** Définition d'une « action » Netskope, rappelée dans les infobulles. */
+export const ACTION_NOTE = "Une action est une opération enregistrée par Netskope dans une application cloud : connexion, page consultée, question posée à une IA, envoi ou téléchargement de fichier… Une même personne en génère des centaines par jour.";
 
 /** Indicateurs de synthèse pour la direction : chacun tiré d'une requête du catalogue. */
 export const COMEX = [
@@ -395,7 +427,7 @@ export const QUERY_HELP: Record<string, string> = {
   dlp_alerts: "Alertes de prévention des fuites de données (DLP) chaque jour, et leur répartition par action : bloqué, alerte seule, avertissement. Une hausse des alertes non bloquées peut justifier de durcir une règle.",
   dlp_by_app: "Applications par lesquelles des données sensibles ont tenté de sortir (messagerie, stockage, transfert de fichiers). Elle montre les canaux à encadrer en priorité.",
   dlp_incident_severity: "Incidents DLP du mois selon leur sévérité. Les incidents de sévérité haute sont à traiter en premier.",
-  genai_users: "Activités vers des outils d'IA générative, chaque jour et par outil. Elle montre quels outils sont réellement utilisés, pour orienter vers ceux qui sont validés.",
+  genai_users: "Nombre d'actions dans des outils d'IA générative, chaque jour et par outil (une action = une connexion, une question posée, un fichier envoyé…). Il montre quels outils sont réellement utilisés, pour orienter vers ceux qui sont validés.",
   genai_dlp: "Envois de données sensibles détectés vers des outils d'IA générative, par outil. Chaque cas est une donnée de l'entreprise potentiellement réutilisée par un service externe.",
   coaching_decisions: "Réactions des utilisateurs aux messages d'avertissement Netskope : renoncer, poursuivre quand même, ou contourner avec une justification. Le graphique jour par jour montre le taux d'abandon.",
   clients_status: "Postes selon l'état du client Netskope (actif, inactif, inconnu), et part de postes protégés chaque jour. Les postes inactifs ou inconnus sont à faire vérifier par l'équipe poste de travail.",
