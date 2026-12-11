@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -222,5 +222,17 @@ describe("libellés de sévérité", () => {
     expect(displayLabel("dlp_incident_severity", "High")).toBe("Haute");
     expect(displayLabel("dlp_incident_severity", "low")).toBe("Basse");
     expect(displayLabel("dlp_incident_severity", "bizarre")).toBe("bizarre");
+  });
+});
+
+describe("nombres courts et unités", () => {
+  it("raccourcit les grands nombres", () => {
+    expect(formatCompact(18_132_874)).toBe("18 M");
+    expect(formatCompact(1_250_000)).toBe("1,3 M");
+    expect(formatCompact(750_000)).toBe("750 k");
+    expect(formatCompact(9_999)).toBe("9 999".replace(" ", " "));
+  });
+  it("dit ce que compte chaque requête", () => {
+    for (const k of Object.keys(QUERY_HELP)) expect(COUNT_NOUN[k]).toBeTruthy();
   });
 });
