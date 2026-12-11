@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -192,5 +192,35 @@ describe("écran par thèmes", () => {
   it("a un texte d'aide pour chaque indicateur", () => {
     for (const c of COMEX) expect(COMEX_HELP[c.key]).toBeTruthy();
     for (const k of ["shadow_risky_volume", "shadow_risky_apps", "threats_blocked", "compromised_credentials", "managed_apps_share", "uba_alerts", "dlp_alerts", "dlp_by_app", "dlp_incident_severity", "genai_users", "genai_dlp", "coaching_decisions", "clients_status", "unmanaged_devices"]) expect(QUERY_HELP[k]).toBeTruthy();
+  });
+});
+
+describe("visuels des thèmes", () => {
+  const q: NsQuery = { key: "d", axis: "dlp", label: "", period: "day", display: { shape: "top", label: "action", agg: "sum" }, enabled: true };
+  const row = (d: string, pairs: [string, number][]): NsResult => ({ query_key: "d", period: "day", period_start: d, status: "done", http_status: 200, result: { rows: pairs.map(([a, n]) => ({ action: a, n })), total: pairs.length }, error: null });
+  it("découpe chaque jour en séries, le reste dans « Autres »", () => {
+    const res = [row("2026-11-01", [["block", 5], ["alert", 3], ["x", 1], ["y", 1]]), row("2026-11-02", [["block", 2], ["useralert", 4]])];
+    const b = dailyBreakdown(q, res, "2026-11", 3);
+    expect(b.series).toEqual(["block", "useralert", "alert", "Autres"]);
+    expect(b.days[0]).toEqual({ day: "2026-11-01", block: 5, useralert: 0, alert: 3, Autres: 2 });
+    expect(b.days[1]).toMatchObject({ block: 2, useralert: 4, Autres: 0 });
+    expect(dailyBreakdown(q, res, "2026-11", 5).series).not.toContain("Autres");
+  });
+  it("répartit toujours 100 cases", () => {
+    const w = waffle([{ label: "a", value: 1 }, { label: "b", value: 1 }, { label: "c", value: 1 }]);
+    expect(w.reduce((s, x) => s + x.cells, 0)).toBe(100);
+    expect(waffle([{ label: "a", value: 88 }, { label: "b", value: 10 }, { label: "c", value: 2 }]).map((x) => x.cells)).toEqual([88, 10, 2]);
+    expect(waffle([])).toEqual([]);
+  });
+  it("classe les sévérités de la plus grave à la moins grave", () => {
+    expect(["low", "HIGH", "x", "medium"].sort((a, b) => severityRank(a) - severityRank(b))).toEqual(["HIGH", "medium", "low", "x"]);
+  });
+});
+
+describe("libellés de sévérité", () => {
+  it("traduit les sévérités quelle que soit la casse", () => {
+    expect(displayLabel("dlp_incident_severity", "High")).toBe("Haute");
+    expect(displayLabel("dlp_incident_severity", "low")).toBe("Basse");
+    expect(displayLabel("dlp_incident_severity", "bizarre")).toBe("bizarre");
   });
 });
