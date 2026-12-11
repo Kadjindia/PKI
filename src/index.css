@@ -51,6 +51,7 @@
     --viz-soft: #1757ac;
     --viz-heat-0: #12243b; --viz-heat-1: #0f3a73; --viz-heat-2: #1757ac; --viz-heat-3: #2f7fd8; --viz-heat-4: #84b9f3;
     --viz-heat-ink: #0b0b0b;
+    --viz-cat-1: #338ced; --viz-cat-2: #e76624; --viz-cat-3: #00a888; --viz-other: #5c6470;
     --status-good: #53c556; --status-warn: #fbb315; --status-crit: #ff7a7a;
 
     --sidebar-background: 222 44% 8%;
@@ -102,6 +103,7 @@
     --viz-soft: #84b9f3;
     --viz-heat-0: #eaf3fe; --viz-heat-1: #cce3fd; --viz-heat-2: #9dc8f7; --viz-heat-3: #519ced; --viz-heat-4: #1b64be;
     --viz-heat-ink: #ffffff;
+    --viz-cat-1: #257de0; --viz-cat-2: #f47230; --viz-cat-3: #00b894; --viz-other: #a3a9b2;
     --status-good: #006c10; --status-warn: #8a5a00; --status-crit: #b42324;
     --sidebar-background: 0 0% 99%;
     --sidebar-foreground: 222 30% 20%;

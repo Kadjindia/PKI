@@ -2,12 +2,15 @@
 // Les graphiques sont en une seule teinte (--viz-*) ; le vert, l'orange et le rouge ne
 // servent qu'à l'état d'un indicateur, toujours avec une icône et un mot.
 
-import { ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, LabelList } from "recharts";
+import {
+  ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, LabelList,
+  AreaChart, Area, LineChart, Line, PieChart, Pie, Treemap, ReferenceLine,
+} from "recharts";
 import { AlertOctagon, AlertTriangle, CheckCircle2, Info, Minus, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, HERO, QUERY_HELP, STACKS, UNMATCHED,
+  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, dailyBreakdown, severityRank, share, trend, waffle,
   abandonRate, attentionPoints, comexStatus, comexValue, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
   evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, newLabels, perHundred, previousMonth, samePeriodBefore,
   type ComexDef, type DomainData, type Indicator, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
@@ -129,30 +132,6 @@ function MonthColumns({ points, format, title, partial }: {
             {data.map((d) => <Cell key={d.label} fill={d.last ? "var(--viz-strong)" : "var(--viz-1)"} fillOpacity={d.last && partial ? 0.4 : 1} />)}
             <LabelList dataKey="value" position="top" content={({ x, y, width, index, value }) => (index === data.length - 1 && !data[index].missing ? (
               <text x={Number(x) + Number(width) / 2} y={Number(y) - 4} textAnchor="middle" fontSize={11} fontWeight={600} fill="hsl(var(--foreground))">{format(Number(value))}</text>
-            ) : null)} />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-/** Histogramme jour par jour : le jour le plus haut est mis en avant et chiffré. */
-function DayColumns({ points, format, title }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string }) {
-  const peak = points.reduce((m, p, i, a) => (p.value > a[m].value ? i : m), 0);
-  const data = points.map((p) => ({ ...p, label: String(Number(p.day.slice(8, 10))) }));
-  return (
-    <div className="h-64" role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 20, right: 4, left: 4, bottom: 0 }} barCategoryGap={2}>
-          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} interval="preserveStartEnd" minTickGap={8} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => (Number(v) === 0 ? "0" : format(Number(v)))} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_, p) => (p?.[0] ? formatDay(String(p[0].payload.day)) : "")} formatter={(v) => [format(Number(v)), title]} />
-          <Bar dataKey="value" radius={[4, 4, 0, 0]} isAnimationActive={false}>
-            {data.map((d, i) => <Cell key={d.day} fill={i === peak ? "var(--viz-strong)" : "var(--viz-1)"} />)}
-            <LabelList dataKey="value" position="top" content={({ x, y, width, index, value }) => (index === peak ? (
-              <text x={Number(x) + Number(width) / 2} y={Number(y) - 5} textAnchor="middle" fontSize={11} fontWeight={600} fill="hsl(var(--foreground))">{format(Number(value))}</text>
             ) : null)} />
           </Bar>
         </BarChart>
@@ -283,29 +262,6 @@ function QueryCard({ query, results, month, scope, className }: {
   );
 }
 
-/** Graphique principal d'un thème : l'indicateur jour par jour (sur tous les domaines). */
-function HeroCard({ query, results, month, scope }: { readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
-  const form = formOf(query.key);
-  const days = scope.domain === "all" ? dailySeries(query, results, month) : [];
-  const points = days.flatMap((d) => { const v = heroValue(query.key, d); return v === null ? [] : [{ day: d.day, value: v }]; });
-  if (points.length < 2) return <QueryCard query={query} results={results} month={month} scope={scope} className="lg:col-span-2" />;
-  const pct = form !== "bars";
-  const format = pct ? (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : (n: number) => formatValue(n, query.display.unit);
-  let title = `${query.label}, jour par jour`;
-  if (form === "funnel") title = "Taux d'abandon après avertissement, jour par jour";
-  if (form === "stack" && query.key === "clients_status") title = "Part des postes protégés, jour par jour";
-  const ind = scopedIndicator(query, results, month, scope);
-  return (
-    <Card className="lg:col-span-2">
-      <CardContent className="p-5">
-        <CardTitle title={title} help={QUERY_HELP[query.key]}
-          sub={<>Le jour le plus haut est mis en avant{!pct && ind.state === "ok" ? <> · total du mois : {formatValue(ind.value, query.display.unit)}</> : null}</>} />
-        <DayColumns points={points} format={format} title={title} />
-      </CardContent>
-    </Card>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Onglet Synthèse
 // ---------------------------------------------------------------------------
@@ -389,25 +345,512 @@ export function SummaryTab({ byKey, results, month, scope }: { readonly byKey: M
 }
 
 // ---------------------------------------------------------------------------
-// Onglet d'un thème
+// Onglets thématiques : un visuel différent par thème
 // ---------------------------------------------------------------------------
+
+const CAT = ["var(--viz-cat-1)", "var(--viz-cat-2)", "var(--viz-cat-3)"];
+const catColor = (label: string, i: number) => (label === OTHERS ? "var(--viz-other)" : CAT[i] ?? "var(--viz-other)");
+const pctText = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+
+interface ThemeData { readonly q: (key: string) => NsQuery | undefined; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }
+
+/** Chiffre du mois d'un indicateur sur le périmètre (null si absent). */
+function nowOf(d: ThemeData, key: string): Fig | null {
+  const query = d.q(key);
+  return query ? figures(query, d.results, d.month, d.scope).now : null;
+}
+
+/** Trois premiers libellés et « Autres » : pour les anneaux. */
+function topWithOthers(top: TopEntry[], n = 3): TopEntry[] {
+  if (top.length <= n + 1) return top;
+  return [...top.slice(0, n), { label: OTHERS, value: top.slice(n).reduce((s, t) => s + t.value, 0) }];
+}
+
+function Panel({ title, help, sub, className, children }: { readonly title: string; readonly help?: string; readonly sub?: React.ReactNode; readonly className?: string; readonly children: React.ReactNode }) {
+  return (
+    <Card className={className}>
+      <CardContent className="p-5">
+        <CardTitle title={title} help={help} sub={sub} />
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Bandeau de grands chiffres en tête de thème. */
+function StatBand({ items }: { readonly items: { label: string; value: string; sub?: React.ReactNode; help?: string }[] }) {
+  return (
+    <Card>
+      <CardContent className="p-0 grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+        {items.map((it) => (
+          <div key={it.label} className="p-5">
+            <p className="text-sm text-muted-foreground flex items-center gap-1.5">{it.label} <Help text={it.help} title={it.label} /></p>
+            <p className="text-4xl font-bold tracking-tight mt-1">{it.value}</p>
+            {it.sub && <p className="text-xs text-muted-foreground mt-1">{it.sub}</p>}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+const noDaily = <p className="text-sm text-muted-foreground">Pas de détail jour par jour pour un domaine : les chiffres par domaine sont mensuels.</p>;
+
+/** Aire jour par jour, en dégradé. */
+function DailyArea({ points, format, title }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string }) {
+  return (
+    <div className="h-64" role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={points} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
+          <defs>
+            <linearGradient id="ns-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--viz-1)" stopOpacity={0.45} />
+              <stop offset="100%" stopColor="var(--viz-1)" stopOpacity={0.03} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+          <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={12} />
+          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => (Number(v) === 0 ? "0" : format(Number(v)))} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
+          <Area type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2} fill="url(#ns-area)" dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Légende avec valeurs (les couleurs claires ont besoin d'étiquettes visibles). */
+function Legend({ items, field, unit }: { readonly items: TopEntry[]; readonly field?: string; readonly unit?: string }) {
+  const total = items.reduce((s, t) => s + t.value, 0) || 1;
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {items.map((t, i) => (
+        <li key={t.label} className="flex items-center gap-2">
+          <span className="inline-block w-3 h-3 rounded-sm shrink-0" style={{ background: catColor(t.label, i) }} />
+          <span className="truncate flex-1 min-w-[4rem]">{t.label === OTHERS ? OTHERS : displayLabel(field, t.label)}</span>
+          <span className="font-semibold tabular-nums">{formatValue(t.value, unit)}</span>
+          <span className="text-xs text-muted-foreground tabular-nums w-14 text-right whitespace-nowrap">{pctText(Math.round((t.value / total) * 1000) / 10)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Anneau : répartition en 4 parts au plus, total au centre. */
+function Donut({ top, field, unit, center }: { readonly top: TopEntry[]; readonly field?: string; readonly unit?: string; readonly center: string }) {
+  const items = topWithOthers(top);
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="relative h-40 w-40 shrink-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={items} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="100%" paddingAngle={2} stroke="hsl(var(--card))" strokeWidth={2} isAnimationActive={false}>
+              {items.map((t, i) => <Cell key={t.label} fill={catColor(t.label, i)} />)}
+            </Pie>
+            <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, n) => [formatValue(Number(v), unit), n === OTHERS ? OTHERS : displayLabel(field, String(n))]} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="absolute inset-0 grid place-items-center pointer-events-none text-center">
+          <span className="text-xl font-bold leading-tight">{center}<span className="block text-[11px] font-normal text-muted-foreground">au total</span></span>
+        </div>
+      </div>
+      <div className="w-full min-w-0"><Legend items={items} field={field} unit={unit} /></div>
+    </div>
+  );
+}
+
+interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly unit?: string }
+
+/** Un pavé du treemap. */
+function TreemapCell({ x = 0, y = 0, width = 0, height = 0, index = 0, name, size, fresh: isNew, unit }: TreemapCellProps) {
+  if (!name) return <g />;
+  const fill = index === 0 ? "var(--viz-strong)" : index < 3 ? "var(--viz-1)" : "var(--viz-soft)";
+  const ink = index === 0 ? "var(--viz-heat-ink)" : index < 3 ? "#ffffff" : "hsl(var(--foreground))";
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={height} rx={6} fill={fill} stroke="hsl(var(--card))" strokeWidth={3} />
+      {width > 60 && height > 34 && (
+        <>
+          <text x={x + 10} y={y + 20} fill={ink} fontSize={12} fontWeight={600}>{name.length > width / 7.5 ? `${name.slice(0, Math.max(3, Math.floor(width / 7.5) - 1))}…` : name}</text>
+          <text x={x + 10} y={y + 36} fill={ink} fontSize={11} opacity={0.9}>{formatValue(size ?? 0, unit)}</text>
+        </>
+      )}
+      {isNew && width > 60 && height > 52 && <text x={x + 10} y={y + 52} fill={ink} fontSize={10} fontWeight={700}>NOUVELLE</text>}
+    </g>
+  );
+}
+
+/** Treemap : chaque application est un pavé proportionnel au volume ; les nouvelles sont signalées. */
+function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string> }) {
+  const data = top.slice(0, 12).map((t) => ({ name: t.label, size: t.value, fresh: fresh.has(t.label) }));
+  return (
+    <div className="h-64" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
+      <ResponsiveContainer width="100%" height="100%">
+        <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false}
+          content={<TreemapCell unit={unit} />}>
+          <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [formatValue(Number(v), unit), `${item?.payload?.name ?? ""}${item?.payload?.fresh ? " (nouvelle)" : ""}`]} />
+        </Treemap>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Tuiles : une par application, avec le nombre de comptes concernés. */
+function Tiles({ top }: { readonly top: TopEntry[] }) {
+  if (top.length === 0) return <p className="text-sm text-muted-foreground">Aucun identifiant compromis ce mois.</p>;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {top.slice(0, 6).map((t) => (
+        <div key={t.label} className="rounded-lg border border-border p-3">
+          <p className="text-2xl font-bold tabular-nums" style={{ color: "var(--status-crit)" }}>{formatValue(t.value)}</p>
+          <p className="text-xs text-muted-foreground truncate" title={t.label}>{t.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Colonnes empilées jour par jour (au plus 3 séries et « Autres »). */
+function StackedDays({ series, days, field, title }: { readonly series: string[]; readonly days: Record<string, number | string>[]; readonly field?: string; readonly title: string }) {
+  return (
+    <div className="space-y-2">
+      <div className="h-64" role="img" aria-label={`${title}, jour par jour`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={days} margin={{ top: 10, right: 8, left: 4, bottom: 0 }} barCategoryGap={3}>
+            <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+            <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => formatValue(Number(v))} />
+            <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v, n) => [formatValue(Number(v)), n === OTHERS ? OTHERS : displayLabel(field, String(n))]} />
+            {series.map((s, i) => <Bar key={s} dataKey={s} stackId="a" fill={catColor(s, i)} stroke="hsl(var(--card))" strokeWidth={1} radius={i === series.length - 1 ? [4, 4, 0, 0] : 0} isAnimationActive={false} />)}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <SeriesKey series={series} field={field} />
+    </div>
+  );
+}
+
+function SeriesKey({ series, field }: { readonly series: string[]; readonly field?: string }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {series.map((s, i) => <li key={s} className="flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: catColor(s, i) }} />{s === OTHERS ? OTHERS : displayLabel(field, s)}</li>)}
+    </ul>
+  );
+}
+
+/** Courbes jour par jour (au plus 3 séries et « Autres »), nom au bout de chaque courbe dans la légende. */
+function DailyLines({ series, days, field, title }: { readonly series: string[]; readonly days: Record<string, number | string>[]; readonly field?: string; readonly title: string }) {
+  return (
+    <div className="space-y-2">
+      <div className="h-64" role="img" aria-label={`${title}, jour par jour`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={days} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+            <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => formatValue(Number(v))} />
+            <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v, n) => [formatValue(Number(v)), n === OTHERS ? OTHERS : displayLabel(field, String(n))]} />
+            {series.map((s, i) => <Line key={s} type="monotone" dataKey={s} stroke={catColor(s, i)} strokeWidth={2} strokeDasharray={s === OTHERS ? "4 3" : undefined} dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />)}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <SeriesKey series={series} field={field} />
+    </div>
+  );
+}
+
+/** Courbe d'un taux jour par jour, avec une ligne de référence en pointillé. */
+function RateLine({ points, reference, title }: { readonly points: { day: string; value: number }[]; readonly reference: { value: number; label: string } | null; readonly title: string }) {
+  return (
+    <div className="h-56" role="img" aria-label={`${title}, jour par jour`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={points} margin={{ top: 14, right: 12, left: 4, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+          <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
+          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} domain={["auto", "auto"]} tickFormatter={(v) => pctText(Math.round(Number(v) * 10) / 10)} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [pctText(Number(v)), title]} />
+          {reference && <ReferenceLine y={reference.value} stroke="hsl(var(--muted-foreground))" strokeDasharray="5 4" label={{ value: reference.label, position: "insideTopRight", fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />}
+          <Line type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2.5} dot={{ r: 3, fill: "var(--viz-1)" }} activeDot={{ r: 6 }} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Jauge en demi-cercle (0 à 100 %), avec un repère (mois précédent ou cible). */
+function Gauge({ value, marker, markerLabel }: { readonly value: number; readonly marker: number | null; readonly markerLabel: string }) {
+  const r = 90, cx = 110, cy = 105;
+  const pt = (p: number) => { const a = Math.PI * (1 - p / 100); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
+  const arc = (p: number) => { const [x, y] = pt(p); return `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${x} ${y}`; };
+  const m = marker === null ? null : pt(Math.max(0, Math.min(100, marker)));
+  const inner = (p: number) => { const a = Math.PI * (1 - p / 100); return [cx + (r - 22) * Math.cos(a), cy - (r - 22) * Math.sin(a)]; };
+  return (
+    <svg viewBox="0 0 220 130" className="w-full max-w-sm mx-auto" role="img" aria-label={`Jauge : ${pctText(value)}`}>
+      <path d={arc(100)} fill="none" stroke="hsl(var(--muted))" strokeWidth={20} strokeLinecap="round" />
+      <path d={arc(Math.max(0.5, Math.min(100, value)))} fill="none" stroke="var(--viz-strong)" strokeWidth={20} strokeLinecap="round" />
+      {m && marker !== null && (
+        <>
+          <line x1={inner(marker)[0]} y1={inner(marker)[1]} x2={m[0] + (m[0] - cx) * 0.12} y2={m[1] + (m[1] - cy) * 0.12} stroke="hsl(var(--foreground))" strokeWidth={2.5} />
+          <title>{markerLabel}</title>
+        </>
+      )}
+      <text x={cx} y={cy - 12} textAnchor="middle" fontSize={30} fontWeight={700} fill="hsl(var(--foreground))">{pctText(value)}</text>
+      <text x={cx} y={cy + 8} textAnchor="middle" fontSize={10} fill="hsl(var(--muted-foreground))">{markerLabel}</text>
+    </svg>
+  );
+}
+
+/** Anneau d'une part (0 à 100 %) avec un repère de cible. */
+function TargetRing({ value, target }: { readonly value: number; readonly target: number }) {
+  const r = 70, c = 2 * Math.PI * r;
+  const a = (p: number) => (Math.PI * 2 * p) / 100 - Math.PI / 2;
+  const tick = (len: number) => [90 + (r + len) * Math.cos(a(target)), 90 + (r + len) * Math.sin(a(target))];
+  return (
+    <svg viewBox="0 0 180 180" className="w-48 h-48 mx-auto" role="img" aria-label={`${pctText(value)}, cible ${target} %`}>
+      <circle cx={90} cy={90} r={r} fill="none" stroke="hsl(var(--muted))" strokeWidth={18} />
+      <circle cx={90} cy={90} r={r} fill="none" stroke="var(--viz-strong)" strokeWidth={18} strokeDasharray={`${(c * Math.min(100, value)) / 100} ${c}`} transform="rotate(-90 90 90)" strokeLinecap="butt" />
+      <line x1={tick(-14)[0]} y1={tick(-14)[1]} x2={tick(14)[0]} y2={tick(14)[1]} stroke="hsl(var(--foreground))" strokeWidth={3} />
+      <text x={90} y={92} textAnchor="middle" fontSize={28} fontWeight={700} fill="hsl(var(--foreground))">{pctText(value)}</text>
+      <text x={90} y={112} textAnchor="middle" fontSize={11} fill="hsl(var(--muted-foreground))">cible {target} %</text>
+    </svg>
+  );
+}
+
+/** Gaufre de 100 cases : une case = 1 % de l'activité. */
+function Waffle({ top, pattern, field }: { readonly top: TopEntry[]; readonly pattern: RegExp; readonly field?: string }) {
+  const ordered = [...top.filter((t) => pattern.test(t.label)), ...top.filter((t) => !pattern.test(t.label))];
+  const cells = waffle(ordered);
+  const colors = ["var(--viz-cat-1)", "var(--viz-cat-2)", "var(--viz-other)"];
+  const flat = cells.flatMap((c, i) => Array.from({ length: c.cells }, () => colors[Math.min(i, 2)]));
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-10 gap-1 w-full max-w-[220px] mx-auto" role="img" aria-label="Répartition sur 100 cases">
+        {flat.map((col, i) => <span key={i} className="aspect-square rounded-[3px]" style={{ background: col }} />)}
+      </div>
+      <ul className="space-y-1 text-sm">
+        {cells.map((c, i) => (
+          <li key={c.label} className="flex items-center gap-2">
+            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: colors[Math.min(i, 2)] }} />
+            <span className="flex-1">{displayLabel(field, c.label)}</span>
+            <span className="font-semibold tabular-nums">{c.cells} %</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Sévérités : barre segmentée de la plus grave à la moins grave, et compteurs. */
+function SeverityStrip({ top, field }: { readonly top: TopEntry[]; readonly field?: string }) {
+  const ordered = [...top].sort((a, b) => severityRank(a.label) - severityRank(b.label));
+  const total = ordered.reduce((s, t) => s + t.value, 0);
+  if (total === 0) return <p className="text-sm text-muted-foreground">Aucun incident ce mois.</p>;
+  const ramp = ["var(--viz-heat-4)", "var(--viz-heat-3)", "var(--viz-heat-2)", "var(--viz-heat-1)", "var(--viz-heat-0)"];
+  return (
+    <div className="space-y-4">
+      <div className="flex h-8 w-full gap-0.5 overflow-hidden rounded-md">
+        {ordered.map((t, i) => <div key={t.label} title={`${displayLabel(field, t.label)} : ${formatValue(t.value)}`} style={{ width: `${(t.value / total) * 100}%`, background: ramp[Math.min(i, 4)] }} />)}
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        {ordered.slice(0, 3).map((t, i) => (
+          <div key={t.label} className="rounded-lg border border-border p-3">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-sm border border-border" style={{ background: ramp[Math.min(i, 4)] }} />{displayLabel(field, t.label)}</p>
+            <p className="text-2xl font-bold tabular-nums">{formatValue(t.value)}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// --- Les cinq thèmes -------------------------------------------------------
+
+function ShadowTheme(d: ThemeData) {
+  const vol = d.q("shadow_risky_volume"), apps = d.q("shadow_risky_apps");
+  const volNow = nowOf(d, "shadow_risky_volume");
+  const volPrev = vol ? figures(vol, d.results, d.month, d.scope).prev : null;
+  const appsNow = nowOf(d, "shadow_risky_apps");
+  const before = apps ? (d.scope.domain === "all" ? monthFigure(apps, d.results, previousMonth(d.month)) : figures(apps, d.results, d.month, d.scope).prev) : null;
+  const fresh = appsNow && before ? newLabels(appsNow.top, before.top) ?? [] : [];
+  const t = volNow && volPrev ? trend(volNow.value, volPrev.value) : null;
+  const days = vol && d.scope.domain === "all" ? dailySeries(vol, d.results, d.month).map((x) => ({ day: x.day, value: x.value })) : [];
+  const threats = nowOf(d, "threats_blocked"), creds = nowOf(d, "compromised_credentials"), uba = nowOf(d, "uba_alerts");
+  return (
+    <>
+      <StatBand items={[
+        { label: "Volume vers des applications à risque", value: volNow ? formatValue(volNow.value, vol?.display.unit) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`, help: COMEX_HELP.shadow_risky_volume },
+        { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(appsNow.top.length) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
+        { label: "Nouvelles ce mois", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas le mois précédent : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
+      ]} />
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Panel className="lg:col-span-3" title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Données envoyées vers des applications à confiance faible ou basse">
+          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" /> : noDaily}
+        </Panel>
+        <Panel className="lg:col-span-2" title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Chaque pavé est une application, sa taille suit le volume reçu">
+          {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
+        </Panel>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Panel title="Menaces bloquées" help={QUERY_HELP.threats_blocked}>
+          {threats?.top?.length ? <Donut top={threats.top} field={d.q("threats_blocked")?.display.label} center={formatValue(threats.value)} /> : <p className="text-sm text-muted-foreground">Aucune menace ce mois.</p>}
+        </Panel>
+        <Panel title="Identifiants compromis" help={QUERY_HELP.compromised_credentials} sub="Comptes à réinitialiser, par application">
+          <Tiles top={creds?.top ?? []} />
+        </Panel>
+        <Panel title="Comportements anormaux (UBA)" help={QUERY_HELP.uba_alerts}>
+          {uba?.top?.length ? <RankBars top={uba.top} field={d.q("uba_alerts")?.display.label} limit={5} /> : <p className="text-sm text-muted-foreground">Aucune alerte ce mois.</p>}
+        </Panel>
+        {d.q("managed_apps_share") && <QueryCard query={d.q("managed_apps_share")!} results={d.results} month={d.month} scope={d.scope} />}
+      </div>
+    </>
+  );
+}
+
+function DlpTheme(d: ThemeData) {
+  const alerts = d.q("dlp_alerts");
+  const now = nowOf(d, "dlp_alerts");
+  const prev = alerts ? figures(alerts, d.results, d.month, d.scope).prev : null;
+  const sev = nowOf(d, "dlp_incident_severity");
+  const blocked = now ? share(now.top, /^block/i) : null;
+  const grave = sev?.top ? sev.top.filter((t) => severityRank(t.label) <= 1).reduce((s, t) => s + t.value, 0) : null;
+  const t = now && prev ? trend(now.value, prev.value) : null;
+  const breakdown = alerts && d.scope.domain === "all" ? dailyBreakdown(alerts, d.results, d.month, 3) : null;
+  const byApp = nowOf(d, "dlp_by_app");
+  return (
+    <>
+      <StatBand items={[
+        { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`, help: QUERY_HELP.dlp_alerts },
+        { label: "Part bloquée", value: blocked === null ? "—" : `${blocked} %`, sub: "envois arrêtés par Netskope", help: "Part des alertes DLP dont l'envoi a été bloqué. Le reste a seulement été signalé ou a fait l'objet d'un avertissement." },
+        { label: "Incidents graves", value: grave === null ? "—" : formatValue(grave), sub: "sévérité haute ou critique", help: QUERY_HELP.dlp_incident_severity },
+      ]} />
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Panel className="lg:col-span-3" title="Alertes jour par jour, selon l'action" help={QUERY_HELP.dlp_alerts} sub="Bloqué, alerte seule ou avertissement de l'utilisateur">
+          {breakdown && breakdown.days.length > 1
+            ? <StackedDays series={breakdown.series} days={breakdown.days} field={alerts?.display.label} title="Alertes DLP" />
+            : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} center={formatValue(now.value)} /> : noDaily}
+        </Panel>
+        <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={QUERY_HELP.dlp_by_app}>
+          {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucune alerte ce mois.</p>}
+        </Panel>
+      </div>
+      <Panel title="Incidents DLP par sévérité" help={QUERY_HELP.dlp_incident_severity} sub="Du plus grave (foncé) au moins grave (clair)">
+        <SeverityStrip top={sev?.top ?? []} field={d.q("dlp_incident_severity")?.display.label} />
+      </Panel>
+    </>
+  );
+}
+
+function GenaiTheme(d: ThemeData) {
+  const users = d.q("genai_users");
+  const now = nowOf(d, "genai_users");
+  const prev = users ? figures(users, d.results, d.month, d.scope).prev : null;
+  const sensitive = nowOf(d, "genai_dlp");
+  const t = now && prev ? trend(now.value, prev.value) : null;
+  const breakdown = users && d.scope.domain === "all" ? dailyBreakdown(users, d.results, d.month, 3) : null;
+  return (
+    <>
+      <StatBand items={[
+        { label: "Activités IA générative", value: now ? formatValue(now.value) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`, help: QUERY_HELP.genai_users },
+        { label: "Outils utilisés", value: now?.top ? formatValue(now.top.length) : "—", sub: now?.top?.[0] ? `le plus utilisé : ${now.top[0].label}` : undefined, help: "Nombre d'outils d'IA générative différents utilisés ce mois." },
+        { label: "Envois de données sensibles", value: sensitive ? formatValue(sensitive.value) : "—", sub: "vers des outils d'IA", help: QUERY_HELP.genai_dlp },
+      ]} />
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Panel className="lg:col-span-3" title="Usage des principaux outils, jour par jour" help={QUERY_HELP.genai_users} sub="Les trois outils les plus utilisés du mois, les autres regroupés">
+          {breakdown && breakdown.days.length > 1 ? <DailyLines series={breakdown.series} days={breakdown.days} field={users?.display.label} title="Activités IA" /> : noDaily}
+        </Panel>
+        <Panel className="lg:col-span-2" title="Part de chaque outil" help={QUERY_HELP.genai_users}>
+          {now?.top?.length ? <Donut top={now.top} field={users?.display.label} center={formatValue(now.value)} /> : <p className="text-sm text-muted-foreground">Aucune activité ce mois.</p>}
+        </Panel>
+      </div>
+      <Panel title="Données sensibles envoyées vers l'IA, par outil" help={QUERY_HELP.genai_dlp}
+        sub={sensitive && sensitive.value > 0 ? <span style={{ color: "var(--status-warn)" }}>Chaque envoi est une donnée de l'entreprise potentiellement réutilisée par un service externe.</span> : undefined}>
+        {sensitive?.top?.length ? <RankBars top={sensitive.top} field={d.q("genai_dlp")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucun envoi détecté ce mois.</p>}
+      </Panel>
+    </>
+  );
+}
+
+function CoachingTheme(d: ThemeData) {
+  const q = d.q("coaching_decisions");
+  const fig = q ? figures(q, d.results, d.month, d.scope) : { now: null, prev: null };
+  const rate = abandonRate(fig.now?.top ?? null);
+  const prevRate = abandonRate(fig.prev?.top ?? null);
+  const get = (l: string) => fig.now?.top?.find((t) => t.label.toLowerCase() === l)?.value ?? 0;
+  const days = q && d.scope.domain === "all"
+    ? dailySeries(q, d.results, d.month).flatMap((x) => { const v = abandonRate(x.top); return v === null ? [] : [{ day: x.day, value: v }]; })
+    : [];
+  return (
+    <>
+      <StatBand items={[
+        { label: "Taux d'abandon", value: rate === null ? "—" : pctText(rate), sub: prevRate === null ? undefined : `mois précédent : ${pctText(prevRate)}`, help: COMEX_HELP.coaching_decisions },
+        { label: "Utilisateurs avertis", value: fig.now ? formatValue(get("useralert")) : "—", sub: "messages d'avertissement affichés", help: QUERY_HELP.coaching_decisions },
+        { label: "Contournements", value: fig.now ? formatValue(get("bypass")) : "—", sub: "poursuites avec justification", help: "Avertissements après lesquels l'utilisateur a poursuivi en donnant une justification. Un nombre élevé peut signaler une règle mal comprise ou trop contraignante." },
+      ]} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Efficacité des avertissements" help={COMEX_HELP.coaching_decisions} sub="Part des avertissements après lesquels l'utilisateur renonce">
+          {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement ce mois.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de mois précédent" : `repère : mois précédent (${pctText(prevRate)})`} />}
+        </Panel>
+        <Panel title="Ce que font les utilisateurs avertis" help={QUERY_HELP.coaching_decisions}>
+          {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement ce mois.</p>}
+        </Panel>
+      </div>
+      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux du mois précédent" : undefined}>
+        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "mois précédent" }} title="Taux d'abandon" /> : noDaily}
+      </Panel>
+    </>
+  );
+}
+
+function HygieneTheme(d: ThemeData) {
+  const q = d.q("clients_status");
+  const now = nowOf(d, "clients_status");
+  const protectedPct = now ? share(now.top, STACKS.clients_status) : null;
+  const without = now?.top ? now.top.filter((t) => !STACKS.clients_status.test(t.label)).reduce((s, t) => s + t.value, 0) : null;
+  const devices = nowOf(d, "unmanaged_devices");
+  const managedPct = devices ? share(devices.top, STACKS.unmanaged_devices) : null;
+  const days = q && d.scope.domain === "all"
+    ? dailySeries(q, d.results, d.month).flatMap((x) => { const v = share(x.top, STACKS.clients_status); return v === null ? [] : [{ day: x.day, value: v }]; })
+    : [];
+  return (
+    <>
+      <StatBand items={[
+        { label: "Postes protégés", value: protectedPct === null ? "—" : `${protectedPct} %`, sub: now ? `sur ${formatValue(now.value)} postes` : undefined, help: COMEX_HELP.clients_status },
+        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "inactifs ou état inconnu", help: QUERY_HELP.clients_status },
+        { label: "Activité depuis des appareils non gérés", value: managedPct === null ? "—" : `${Math.round((100 - managedPct) * 10) / 10} %`, sub: "de l'activité cloud", help: QUERY_HELP.unmanaged_devices },
+      ]} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Couverture des postes" help={COMEX_HELP.clients_status} sub="Le trait marque la cible de 98 %">
+          {protectedPct === null ? <p className="text-sm text-muted-foreground">Pas de données ce mois (droit Client Status à vérifier).</p> : (
+            <div className="space-y-3">
+              <TargetRing value={protectedPct} target={98} />
+              {now?.top && <Legend items={[...now.top].sort((a, b) => b.value - a.value)} field={q?.display.label} />}
+            </div>
+          )}
+        </Panel>
+        <Panel title="Appareils utilisés" help={QUERY_HELP.unmanaged_devices} sub="Une case = 1 % de l'activité cloud">
+          {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données ce mois.</p>}
+        </Panel>
+        <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible">
+          {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily}
+        </Panel>
+      </div>
+    </>
+  );
+}
+
+const THEME_VIEWS: Record<NsAxis, (d: ThemeData) => JSX.Element> = {
+  surface: ShadowTheme, dlp: DlpTheme, genai: GenaiTheme, coaching: CoachingTheme, hygiene: HygieneTheme,
+};
 
 export function ThemeTab({ axis, question, queries, results, month, scope }: {
   readonly axis: NsAxis; readonly question: string; readonly queries: NsQuery[]; readonly results: NsResult[]; readonly month: string; readonly scope: Scope;
 }) {
   const own = queries.filter((q) => q.axis === axis);
   if (own.length === 0) return <p className="text-sm text-muted-foreground">Aucun indicateur actif pour ce thème.</p>;
-  const hero = own.find((q) => q.key === HERO[axis].main) ?? own[0];
-  const side = own.find((q) => q.key === (HERO[axis].side ?? hero.key));
-  const rest = own.filter((q) => q !== hero && q !== side);
+  const View = THEME_VIEWS[axis];
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{question}</p>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <HeroCard query={hero} results={results} month={month} scope={scope} />
-        {side && <QueryCard query={side} results={results} month={month} scope={scope} />}
-        {rest.map((q) => <QueryCard key={q.key} query={q} results={results} month={month} scope={scope} />)}
-      </div>
+      <View q={(k) => own.find((x) => x.key === k)} results={results} month={month} scope={scope} />
     </div>
   );
 }

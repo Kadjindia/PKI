@@ -147,13 +147,13 @@ const LABELS: Record<string, Record<string, string>> = {
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
   status: { new: "Nouveau (non traité)" },
   managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
-  device_classification: { "": "Non classé" },
-  dlp_incident_severity: { "": "Non renseignée" },
+  device_classification: { managed: "Géré", unmanaged: "Non géré", "": "Non classé" },
+  dlp_incident_severity: { critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse", info: "Information", informational: "Information", "": "Non renseignée" },
 };
 
 /** Libellé lisible d'une valeur Netskope, selon le champ de regroupement. */
 export function displayLabel(field: string | undefined, value: string): string {
-  return (field && LABELS[field]?.[value]) ?? (value === "" ? "—" : value);
+  return (field && (LABELS[field]?.[value] ?? LABELS[field]?.[value.toLowerCase()])) || (value === "" ? "—" : value);
 }
 
 /** Libellés apparus ce mois (absents du mois précédent) ; null sans mois précédent. */
@@ -404,3 +404,53 @@ export const QUERY_HELP: Record<string, string> = {
 
 export const DOMAIN_HELP = "Chiffres du mois par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";
 export const ATTENTION_HELP = "Sélection automatique : cartes de synthèse sous leur cible ou qui évoluent dans le mauvais sens (au moins 20 % pour un volume), nouvelles applications à risque, puis les bonnes tendances.";
+
+// ---------------------------------------------------------------------------
+// Séries par libellé et gaufre (visuels des thèmes)
+// ---------------------------------------------------------------------------
+
+export const OTHERS = "Autres";
+
+/**
+ * Chiffres jour par jour découpés par libellé : les `maxSeries` libellés les plus forts du
+ * mois, le reste regroupé dans « Autres ». Chaque jour porte une valeur pour chaque série.
+ */
+export function dailyBreakdown(q: NsQuery, results: NsResult[], month: string, maxSeries = 3): { series: string[]; days: Record<string, number | string>[] } {
+  const days = dailySeries(q, results, month);
+  const totals = new Map<string, number>();
+  for (const d of days) for (const t of d.top ?? []) totals.set(t.label, (totals.get(t.label) ?? 0) + t.value);
+  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+  const kept = ranked.slice(0, maxSeries);
+  const series = ranked.length > maxSeries ? [...kept, OTHERS] : kept;
+  return {
+    series,
+    days: days.map((d) => {
+      const row: Record<string, number | string> = { day: d.day };
+      for (const s of series) row[s] = 0;
+      for (const t of d.top ?? []) {
+        const key = kept.includes(t.label) ? t.label : OTHERS;
+        row[key] = Number(row[key]) + t.value;
+      }
+      return row;
+    }),
+  };
+}
+
+/** Répartition sur 100 cases (plus forts restes) : la somme fait toujours 100. */
+export function waffle(top: TopEntry[]): { label: string; cells: number }[] {
+  const total = top.reduce((s, t) => s + t.value, 0);
+  if (total === 0) return [];
+  const raw = top.map((t) => ({ label: t.label, exact: (t.value / total) * 100 }));
+  const out = raw.map((r) => ({ label: r.label, cells: Math.floor(r.exact) }));
+  let left = 100 - out.reduce((s, o) => s + o.cells, 0);
+  const order = raw.map((r, i) => ({ i, rest: r.exact - Math.floor(r.exact) })).sort((a, b) => b.rest - a.rest);
+  for (const o of order) { if (left <= 0) break; out[o.i].cells++; left--; }
+  return out;
+}
+
+/** Rang d'une sévérité (la plus grave d'abord) ; valeurs inconnues à la fin. */
+export function severityRank(label: string): number {
+  const order = ["critical", "high", "medium", "low", "info", "informational"];
+  const i = order.indexOf(label.toLowerCase());
+  return i === -1 ? order.length : i;
+}

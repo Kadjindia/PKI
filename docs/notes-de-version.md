@@ -43,9 +43,12 @@ ancienne.
 - Netskope : écran réorganisé en onglets (Synthèse, Shadow IT, Fuites de données, IA
   générative, Culture cyber, Postes, Domaines). La Synthèse montre les 6 chiffres clés avec leur
   état (bon, à surveiller, alerte), leur évolution sur 6 mois et les points d'attention du mois.
-  Chaque thème a un graphique jour par jour et des classements en barres. Les domaines sont
-  comparés sur une carte de chaleur. Les graphiques sont en une seule teinte ; le vert, l'orange
-  et le rouge sont réservés aux états. Une infobulle explique chaque indicateur. L'évolution d'un
+  Chaque thème s'ouvre sur 3 grands chiffres et a ses propres visuels : aire et pavés des
+  applications (Shadow IT), colonnes empilées par action et barre des sévérités (Fuites de
+  données), courbes et anneau par outil (IA générative), jauge, entonnoir et courbe du taux
+  d'abandon (Culture cyber), anneau avec cible de 98 % et grille de 100 cases (Postes). Les
+  domaines sont comparés sur une carte de chaleur. Le bleu porte les données, trois couleurs au
+  plus distinguent les séries ; le vert, l'orange et le rouge restent réservés aux états. Une infobulle explique chaque indicateur. L'évolution d'un
   mois commencé est comparée aux mêmes jours du mois précédent.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
