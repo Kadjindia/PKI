@@ -54,9 +54,10 @@ ancienne.
 - Netskope : chaque nombre dit ce qu'il compte (actions, alertes, incidents, postes, menaces).
   Les grands nombres sont abrégés sur les axes et au centre des anneaux (18 M, 750 k), et le
   total du mois de chaque série est écrit sous les courbes.
-- Netskope, onglet Shadow IT : « Où partent les données » passe sur toute la largeur et chaque
-  pavé affiche le nom de l'application et le volume reçu (nom sur plusieurs lignes si besoin).
-  Les applications de moins de 2 % du volume (6 % sur téléphone) sont regroupées dans un pavé
+- Netskope, onglet Shadow IT : « Volume envoyé jour par jour » et « Où partent les données »
+  sont côte à côte, à la même hauteur. Chaque pavé affiche le nom de l'application et le volume
+  reçu (nom sur plusieurs lignes si besoin). Les applications de moins de 3 % du volume (6 %
+  sur téléphone) sont regroupées dans un pavé
   « Autres » ; un clic sur ce pavé ouvre une fenêtre avec leur détail (nom, volume, part).
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
