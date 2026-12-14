@@ -28,7 +28,7 @@ export type TopEntry = { label: string; value: number };
 export type Indicator =
   | { state: "missing" }
   | { state: "error"; httpStatus: number | null; error: string | null }
-  | { state: "ok"; value: number; previous: number | null; top: TopEntry[] | null; month: string };
+  | { state: "ok"; value: number; previous: number | null; top: TopEntry[] | null };
 
 const toNumber = (v: unknown): number | null => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -55,8 +55,6 @@ export function rowValue(row: Record<string, unknown>, field?: string, labelFiel
   return 0;
 }
 
-const monthOf = (d: string) => d.slice(0, 7);
-
 /** Mois précédent, au format AAAA-MM. */
 export function previousMonth(month: string): string {
   const [y, m] = month.split("-").map(Number);
@@ -64,10 +62,74 @@ export function previousMonth(month: string): string {
   return d.toISOString().slice(0, 7);
 }
 
-/** Valeur (et classement) d'une requête pour un mois, à partir de ses résultats journaliers ou mensuels. */
-export function monthFigure(q: NsQuery, results: NsResult[], month: string): { value: number; top: TopEntry[] | null } | null {
+// ---------------------------------------------------------------------------
+// Périodes : jours UTC entiers, bornes incluses (les calculs Netskope sont journaliers, en UTC)
+// ---------------------------------------------------------------------------
+
+export type TimePrefix = "last" | "this";
+export type TimeUnit = "days" | "months" | "years";
+/** Période de jours UTC, bornes incluses, au format AAAA-MM-JJ. */
+export interface NsPeriod { from: string; to: string }
+
+const DAY_MS = 24 * 3600 * 1000;
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+
+/** Un mois AAAA-MM devient la période du 1er au dernier jour. */
+export function monthPeriod(month: string): NsPeriod {
+  const [y, m] = month.split("-").map(Number);
+  return { from: `${month}-01`, to: isoDay(Date.UTC(y, m, 0)) };
+}
+const toPeriod = (p: NsPeriod | string): NsPeriod => (typeof p === "string" ? monthPeriod(p) : p);
+
+/** Nombre de jours de la période (0 si elle est vide). */
+export const periodDays = (p: NsPeriod): number => Math.max(0, Math.round((dayMs(p.to) - dayMs(p.from)) / DAY_MS) + 1);
+const inPeriod = (day: string, p: NsPeriod) => day >= p.from && day <= p.to;
+
+/**
+ * Période choisie avec le filtre « Dernier(s) / Ce-Cette », comme sur Cortex et Varonis.
+ * Le dernier jour calculé est la veille : la journée en cours n'est calculée que le lendemain.
+ */
+export function nsPeriod(prefix: TimePrefix, value: number, unit: TimeUnit, now = new Date()): NsPeriod {
+  const y = now.getUTCFullYear(), m = now.getUTCMonth(), d = now.getUTCDate();
+  const today = Date.UTC(y, m, d);
+  const yesterday = isoDay(today - DAY_MS);
+  if (prefix === "this") {
+    if (unit === "days") return { from: isoDay(today), to: isoDay(today) };
+    if (unit === "months") return { from: isoDay(Date.UTC(y, m, 1)), to: yesterday };
+    return { from: isoDay(Date.UTC(y, 0, 1)), to: yesterday };
+  }
+  const n = Math.max(1, Math.floor(value) || 1);
+  if (unit === "days") return { from: isoDay(today - n * DAY_MS), to: yesterday };
+  if (unit === "months") return { from: isoDay(Date.UTC(y, m - n, d)), to: yesterday };
+  return { from: isoDay(Date.UTC(y - n, m, d)), to: yesterday };
+}
+
+/** Période de même durée juste avant, pour les comparaisons. */
+export function previousPeriod(p: NsPeriod): NsPeriod {
+  const n = Math.max(1, periodDays(p));
+  return { from: isoDay(dayMs(p.from) - n * DAY_MS), to: isoDay(dayMs(p.from) - DAY_MS) };
+}
+
+const fmtDay = (d: string, withYear: boolean) => new Date(`${d}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
+/** « du 14 nov. au 13 déc. 2026 » (heure UTC). */
+export function periodLabel(p: NsPeriod): string {
+  if (periodDays(p) === 0) return "période vide";
+  if (p.from === p.to) return `le ${fmtDay(p.from, true)}`;
+  return `du ${fmtDay(p.from, p.from.slice(0, 4) !== p.to.slice(0, 4))} au ${fmtDay(p.to, true)}`;
+}
+
+/** Premier et dernier jour calculés avec succès. */
+export function dataCoverage(results: NsResult[]): { oldest: string; newest: string } | null {
+  const days = results.filter((r) => r.status === "done").map((r) => r.period_start.slice(0, 10)).sort();
+  return days.length ? { oldest: days[0], newest: days[days.length - 1] } : null;
+}
+
+/** Valeur (et classement) d'une requête sur une période (ou un mois AAAA-MM). */
+export function monthFigure(q: NsQuery, results: NsResult[], period: NsPeriod | string): { value: number; top: TopEntry[] | null } | null {
+  const p = toPeriod(period);
   const rows = results
-    .filter((r) => r.query_key === q.key && r.status === "done" && r.result && monthOf(r.period_start) === month)
+    .filter((r) => r.query_key === q.key && r.status === "done" && r.result && inPeriod(r.period_start.slice(0, 10), p))
     .sort((a, b) => a.period_start.localeCompare(b.period_start));
   if (rows.length === 0) return null;
   const agg = q.display.agg ?? (q.period === "month" ? "last" : "sum");
@@ -91,36 +153,50 @@ export function monthFigure(q: NsQuery, results: NsResult[], month: string): { v
   const top = [...byLabel.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
   return { value: top.reduce((s, t) => s + t.value, 0), top };
 }
+export const periodFigure = monthFigure;
 
 /**
- * Résultats du mois précédent ramenés aux mêmes jours que le mois en cours (du 1er au dernier
- * jour calculé) : un mois commencé n'est pas comparé à un mois complet. Sans effet pour les
- * chiffres mensuels ou « dernière valeur ».
+ * Indicateur d'une requête sur une période : valeur, valeur de la période précédente de même
+ * durée, ou raison de son absence.
  */
-export function samePeriodBefore(q: NsQuery, own: NsResult[], month: string): NsResult[] {
-  const agg = q.display.agg ?? (q.period === "month" ? "last" : "sum");
-  if (q.period !== "day" || agg !== "sum") return own;
-  const lastDay = Math.max(0, ...own.filter((r) => r.status === "done" && monthOf(r.period_start) === month).map((r) => Number(r.period_start.slice(8, 10))));
-  const before = previousMonth(month);
-  return own.filter((r) => monthOf(r.period_start) !== before || Number(r.period_start.slice(8, 10)) <= lastDay);
-}
-
-/** Indicateur d'une requête pour un mois : valeur, mois précédent, ou raison de son absence. */
-export function indicator(q: NsQuery, results: NsResult[], month: string): Indicator {
+export function indicator(q: NsQuery, results: NsResult[], period: NsPeriod | string): Indicator {
+  const p = toPeriod(period);
   const own = results.filter((r) => r.query_key === q.key);
-  const current = monthFigure(q, own, month);
-  if (current) {
-    return { state: "ok", value: current.value, top: current.top, previous: monthFigure(q, samePeriodBefore(q, own, month), previousMonth(month))?.value ?? null, month };
-  }
+  const current = monthFigure(q, own, p);
+  if (current) return { state: "ok", value: current.value, top: current.top, previous: monthFigure(q, own, previousPeriod(p))?.value ?? null };
   const sorted = [...own].sort((a, b) => a.period_start.localeCompare(b.period_start));
   const last = sorted[sorted.length - 1];
   if (last?.status === "error") return { state: "error", httpStatus: last.http_status, error: last.error };
   return { state: "missing" };
 }
 
-/** Mois disposant de résultats, du plus récent au plus ancien. */
-export function availableMonths(results: NsResult[]): string[] {
-  return [...new Set(results.filter((r) => r.status === "done").map((r) => monthOf(r.period_start)))].sort().reverse();
+/** Intervalles des petites colonnes : jours, semaines (lundi) ou mois selon la durée. */
+export interface Bucket { key: string; label: string; period: NsPeriod; partial: boolean }
+export function periodBuckets(p: NsPeriod): Bucket[] {
+  const n = periodDays(p);
+  if (n === 0) return [];
+  const g = n <= 45 ? "day" : n <= 180 ? "week" : "month";
+  const out: Bucket[] = [];
+  let t = dayMs(p.from);
+  const end = dayMs(p.to);
+  while (t <= end) {
+    const d = new Date(t);
+    let start = t, next: number, label: string;
+    if (g === "day") { next = t + DAY_MS; label = String(d.getUTCDate()); }
+    else if (g === "week") {
+      start = t - ((d.getUTCDay() + 6) % 7) * DAY_MS;
+      next = start + 7 * DAY_MS;
+      label = new Date(start).toLocaleDateString("fr-FR", { day: "numeric", month: "numeric", timeZone: "UTC" });
+    } else {
+      start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+      next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+      label = d.toLocaleDateString("fr-FR", { month: "short", timeZone: "UTC" });
+    }
+    const from = Math.max(start, dayMs(p.from)), to = Math.min(next - DAY_MS, end);
+    out.push({ key: isoDay(from), label, period: { from: isoDay(from), to: isoDay(to) }, partial: from !== start || to !== next - DAY_MS });
+    t = next;
+  }
+  return out;
 }
 
 /** Part (en %) des entrées dont le libellé correspond, sur le total. */
@@ -157,14 +233,14 @@ export function displayLabel(field: string | undefined, value: string): string {
   return (field && (LABELS[field]?.[value] ?? LABELS[field]?.[value.toLowerCase()])) || (value === "" ? "—" : value);
 }
 
-/** Libellés apparus ce mois (absents du mois précédent) ; null sans mois précédent. */
+/** Libellés apparus sur la période (absents de la période précédente) ; null sans période précédente. */
 export function newLabels(current: TopEntry[] | null, previous: TopEntry[] | null): string[] | null {
   if (!current || !previous) return null;
   const before = new Set(previous.map((t) => t.label));
   return current.filter((t) => !before.has(t.label)).map((t) => t.label);
 }
 
-/** Évolution en % par rapport au mois précédent (null si non calculable). */
+/** Évolution en % par rapport à la période précédente (null si non calculable). */
 export function trend(value: number, previous: number | null): number | null {
   if (previous === null || previous === 0) return null;
   return Math.round(((value - previous) / previous) * 100);
@@ -244,12 +320,12 @@ export function domainList(data: DomainData | null | undefined): string[] {
   return [...set].sort((a, b) => (a === UNMATCHED ? 1 : b === UNMATCHED ? -1 : a.localeCompare(b, "fr")));
 }
 
-/** Indicateur d'une requête pour un domaine, avec le mois précédent. */
+/** Indicateur d'une requête pour un domaine, avec la période précédente. */
 export function domainIndicator(data: DomainData | null | undefined, key: string, domain: string): Indicator {
   const now = data?.figures[data.month]?.[key]?.[domain];
   if (!data || !now) return { state: "missing" };
   const prev = data.figures[data.previous]?.[key]?.[domain];
-  return { state: "ok", value: now.value, top: now.top, previous: prev ? prev.value : null, month: data.month };
+  return { state: "ok", value: now.value, top: now.top, previous: prev ? prev.value : null };
 }
 
 /** Utilisateurs actifs d'un domaine sur le mois (plus haut niveau journalier, toutes requêtes). */
@@ -264,19 +340,20 @@ export function domainUsers(data: DomainData | null | undefined, domain: string)
 export const perHundred = (value: number, users: number): number | null => (users > 0 ? Math.round((value / users) * 1000) / 10 : null);
 
 // ---------------------------------------------------------------------------
-// Courbes : chiffres jour par jour du mois
+// Courbes : chiffres jour par jour de la période
 // ---------------------------------------------------------------------------
 
 export interface DayPoint { day: string; value: number; top: TopEntry[] | null }
 
-/** Chiffre de chaque jour calculé du mois (requêtes journalières seulement), dans l'ordre des dates. */
-export function dailySeries(q: NsQuery, results: NsResult[], month: string): DayPoint[] {
+/** Chiffre de chaque jour calculé de la période (requêtes journalières seulement), dans l'ordre des dates. */
+export function dailySeries(q: NsQuery, results: NsResult[], period: NsPeriod | string): DayPoint[] {
   if (q.period !== "day") return [];
+  const p = toPeriod(period);
   const days = [...new Set(results
-    .filter((r) => r.query_key === q.key && r.status === "done" && r.result && monthOf(r.period_start) === month)
+    .filter((r) => r.query_key === q.key && r.status === "done" && r.result && inPeriod(r.period_start.slice(0, 10), p))
     .map((r) => r.period_start.slice(0, 10)))].sort();
   return days.flatMap((day) => {
-    const f = monthFigure({ ...q, display: { ...q.display, agg: "sum" } }, results.filter((r) => r.period_start.slice(0, 10) === day), month);
+    const f = monthFigure({ ...q, display: { ...q.display, agg: "sum" } }, results.filter((r) => r.period_start.slice(0, 10) === day), { from: day, to: day });
     return f ? [{ day, value: f.value, top: f.top }] : [];
   });
 }
@@ -374,14 +451,14 @@ export function evolutionText(def: ComexDef, now: number | null, previous: numbe
 export interface Attention { level: Level; title: string; text: string }
 
 /**
- * Points d'attention du mois, du plus grave au plus rassurant : cartes en alerte ou à
+ * Points d'attention de la période, du plus grave au plus rassurant : cartes en alerte ou à
  * surveiller, nouvelles applications à risque, puis au plus deux bonnes tendances.
  */
 export function attentionPoints(cards: { def: ComexDef; shown: string; status: Status | null; evolution: string | null }[], extra: { newApps: string[] | null; credentialsTop: TopEntry[] | null }): Attention[] {
   const out: Attention[] = [];
   for (const c of cards) {
     if (!c.status || (c.status.level !== "crit" && c.status.level !== "warn")) continue;
-    let text = c.evolution ? `${c.evolution} par rapport aux mêmes jours du mois précédent.` : "";
+    let text = c.evolution ? `${c.evolution} par rapport à la période précédente de même durée.` : "";
     if (c.def.key === "compromised_credentials") {
       const first = extra.credentialsTop?.[0];
       text = `Réinitialisation des mots de passe à lancer${first ? `, surtout sur ${first.label} (${formatValue(first.value)})` : ""}.`;
@@ -399,7 +476,7 @@ export function attentionPoints(cards: { def: ComexDef; shown: string; status: S
     });
   }
   const goods = cards.filter((c) => c.status?.level === "good" && c.evolution).slice(0, 2);
-  for (const c of goods) out.push({ level: "good", title: `${c.def.title} : ${c.shown}`, text: `${c.evolution} par rapport aux mêmes jours du mois précédent.` });
+  for (const c of goods) out.push({ level: "good", title: `${c.def.title} : ${c.shown}`, text: `${c.evolution} par rapport à la période précédente de même durée.` });
   const rank: Record<Level, number> = { crit: 0, warn: 1, info: 2, good: 3 };
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
 }
@@ -409,24 +486,24 @@ export function attentionPoints(cards: { def: ComexDef; shown: string; status: S
 // ---------------------------------------------------------------------------
 
 export const COMEX_HELP: Record<string, string> = {
-  clients_status: "Part des postes dont le client Netskope est actif, d'après l'état des clients remonté par Netskope (dernier jour du mois). Un poste sans client actif échappe au filtrage web et cloud. Cible : plus de 98 %.",
+  clients_status: "Part des postes dont le client Netskope est actif, d'après l'état des clients remonté par Netskope (dernier jour de la période). Un poste sans client actif échappe au filtrage web et cloud. Cible : plus de 98 %.",
   shadow_risky_volume: "Volume de données envoyé vers des applications cloud que Netskope note « faible » ou « bas » en confiance (indice CCI inférieur à 50). Ces services n'offrent pas de garanties suffisantes sur les données confiées : à faire baisser.",
   managed_apps_share: "Part de l'activité cloud qui passe par des applications validées et administrées par l'entreprise. Plus elle est haute, moins les données partent vers des outils non maîtrisés.",
   compromised_credentials: "Comptes de l'entreprise dont l'identifiant et le mot de passe ont été vus dans une fuite publique (alertes « identifiant compromis » de Netskope). Chaque cas demande une réinitialisation du mot de passe. Cible : aucun non traité.",
-  threats_blocked: "Malwares, sites malveillants et tentatives d'intrusion bloqués par Netskope sur le mois. C'est un indicateur de suivi : il montre ce que la protection a évité, pas un niveau de risque.",
+  threats_blocked: "Malwares, sites malveillants et tentatives d'intrusion bloqués par Netskope sur la période. C'est un indicateur de suivi : il montre ce que la protection a évité, pas un niveau de risque.",
   coaching_decisions: "Part des messages d'avertissement Netskope après lesquels l'utilisateur renonce à son action. Calcul : 1 − (a poursuivi + a contourné) ÷ avertis. Plus elle est haute, plus les messages changent les comportements.",
 };
 
 export const QUERY_HELP: Record<string, string> = {
   shadow_risky_volume: "Données envoyées chaque jour vers des applications à confiance faible ou basse (indice CCI de Netskope inférieur à 50). Un pic isolé signale souvent un envoi massif ponctuel : à rapprocher du classement des applications.",
-  shadow_risky_apps: "Applications à confiance faible ou basse qui reçoivent le plus de données ce mois. Une application qui apparaît pour la première fois mérite une décision : bloquer, encadrer ou proposer une alternative validée.",
+  shadow_risky_apps: "Applications à confiance faible ou basse qui reçoivent le plus de données sur la période. Une application qui apparaît pour la première fois mérite une décision : bloquer, encadrer ou proposer une alternative validée.",
   threats_blocked: "Menaces arrêtées par Netskope, par type : sites malveillants, malwares, tentatives d'intrusion. Une hausse forte peut signaler une campagne en cours.",
   compromised_credentials: "Identifiants de l'entreprise retrouvés dans des fuites publiques, par application concernée. Chaque compte doit voir son mot de passe réinitialisé, et l'authentification forte vérifiée.",
   managed_apps_share: "Répartition de l'activité cloud entre applications gérées par l'entreprise et applications non gérées. L'objectif est de faire grandir la part gérée.",
   uba_alerts: "Comportements inhabituels détectés par l'analyse comportementale de Netskope (UBA) : téléchargements massifs, connexions depuis des lieux inhabituels, etc. Chaque alerte est à qualifier par l'équipe sécurité.",
   dlp_alerts: "Alertes de prévention des fuites de données (DLP) chaque jour, et leur répartition par action : bloqué, alerte seule, avertissement. Une hausse des alertes non bloquées peut justifier de durcir une règle.",
   dlp_by_app: "Applications par lesquelles des données sensibles ont tenté de sortir (messagerie, stockage, transfert de fichiers). Elle montre les canaux à encadrer en priorité.",
-  dlp_incident_severity: "Incidents DLP du mois selon leur sévérité. Les incidents de sévérité haute sont à traiter en premier.",
+  dlp_incident_severity: "Incidents DLP de la période selon leur sévérité. Les incidents de sévérité haute sont à traiter en premier.",
   genai_users: "Nombre d'actions dans des outils d'IA générative, chaque jour et par outil (une action = une connexion, une question posée, un fichier envoyé…). Il montre quels outils sont réellement utilisés, pour orienter vers ceux qui sont validés.",
   genai_dlp: "Envois de données sensibles détectés vers des outils d'IA générative, par outil. Chaque cas est une donnée de l'entreprise potentiellement réutilisée par un service externe.",
   coaching_decisions: "Réactions des utilisateurs aux messages d'avertissement Netskope : renoncer, poursuivre quand même, ou contourner avec une justification. Le graphique jour par jour montre le taux d'abandon.",
@@ -434,7 +511,7 @@ export const QUERY_HELP: Record<string, string> = {
   unmanaged_devices: "Activité cloud selon que l'appareil est géré par l'entreprise ou non. Une part importante d'appareils non gérés signifie des données de l'entreprise sur des équipements non maîtrisés.",
 };
 
-export const DOMAIN_HELP = "Chiffres du mois par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";
+export const DOMAIN_HELP = "Chiffres de la période par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";
 export const ATTENTION_HELP = "Sélection automatique : cartes de synthèse sous leur cible ou qui évoluent dans le mauvais sens (au moins 20 % pour un volume), nouvelles applications à risque, puis les bonnes tendances.";
 
 // ---------------------------------------------------------------------------
@@ -447,8 +524,8 @@ export const OTHERS = "Autres";
  * Chiffres jour par jour découpés par libellé : les `maxSeries` libellés les plus forts du
  * mois, le reste regroupé dans « Autres ». Chaque jour porte une valeur pour chaque série.
  */
-export function dailyBreakdown(q: NsQuery, results: NsResult[], month: string, maxSeries = 3): { series: string[]; days: Record<string, number | string>[] } {
-  const days = dailySeries(q, results, month);
+export function dailyBreakdown(q: NsQuery, results: NsResult[], period: NsPeriod | string, maxSeries = 3): { series: string[]; days: Record<string, number | string>[] } {
+  const days = dailySeries(q, results, period);
   const totals = new Map<string, number>();
   for (const d of days) for (const t of d.top ?? []) totals.set(t.label, (totals.get(t.label) ?? 0) + t.value);
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l);

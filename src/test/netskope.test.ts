@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { treemapItems, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { treemapItems, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, dataCoverage, indicator, monthFigure, nsPeriod, periodBuckets, periodDays, periodLabel, previousPeriod, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -38,22 +38,51 @@ describe("netskope", () => {
     expect(indicator(valueQ, [], "2026-11")).toEqual({ state: "missing" });
   });
 
-  it("compare au mois précédent", () => {
-    const res = [day("v", "2026-10-05", [{ n: 10 }]), day("v", "2026-11-05", [{ n: 15 }])];
-    const ind = indicator(valueQ, res, "2026-11");
+  it("compare à la période précédente de même durée", () => {
+    const res = [day("v", "2026-10-05", [{ n: 10 }]), day("v", "2026-11-05", [{ n: 15 }]), day("v", "2026-10-01", [{ n: 99 }])];
+    const ind = indicator(valueQ, res, { from: "2026-11-01", to: "2026-11-30" });
+    // 30 jours avant : du 2 au 31 octobre (le 1er octobre n'en fait pas partie)
     expect(ind).toMatchObject({ state: "ok", value: 15, previous: 10 });
     expect(trend(15, 10)).toBe(50);
     expect(trend(5, 0)).toBeNull();
   });
 
-  it("compare un mois commencé aux mêmes jours du mois précédent", () => {
-    const res = [day("v", "2026-11-03", [{ n: 10 }]), day("v", "2026-11-20", [{ n: 90 }]), day("v", "2026-12-02", [{ n: 4 }]), day("v", "2026-12-09", [{ n: 8 }])];
-    expect(indicator(valueQ, res, "2026-12")).toMatchObject({ value: 12, previous: 10 });
-    // Mois complet : tout le mois précédent compte
-    expect(indicator(valueQ, [...res, day("v", "2026-12-31", [{ n: 1 }])], "2026-12")).toMatchObject({ previous: 100 });
-    // « Dernière valeur » : pas de découpage
+  it("compare une période quelconque aux jours juste avant", () => {
+    const res = [day("v", "2026-11-25", [{ n: 10 }]), day("v", "2026-11-20", [{ n: 90 }]), day("v", "2026-12-02", [{ n: 4 }]), day("v", "2026-12-09", [{ n: 8 }])];
+    expect(indicator(valueQ, res, { from: "2026-12-01", to: "2026-12-09" })).toMatchObject({ value: 12, previous: 10 });
+    // « Dernière valeur » : dernier jour de chaque période
     const last = [day("c", "2026-11-30", [{ status: "a", n: 7 }]), day("c", "2026-12-02", [{ status: "a", n: 5 }])];
-    expect(indicator(lastQ, last, "2026-12")).toMatchObject({ value: 5, previous: 7 });
+    expect(indicator(lastQ, last, { from: "2026-12-01", to: "2026-12-13" })).toMatchObject({ value: 5, previous: 7 });
+  });
+
+  it("calcule la période du filtre, jusqu'à la veille (UTC)", () => {
+    const now = new Date("2026-12-14T09:00:00Z");
+    expect(nsPeriod("last", 30, "days", now)).toEqual({ from: "2026-11-14", to: "2026-12-13" });
+    expect(periodDays(nsPeriod("last", 30, "days", now))).toBe(30);
+    expect(nsPeriod("last", 1, "days", now)).toEqual({ from: "2026-12-13", to: "2026-12-13" });
+    expect(nsPeriod("last", 3, "months", now)).toEqual({ from: "2026-09-14", to: "2026-12-13" });
+    expect(nsPeriod("this", 1, "months", now)).toEqual({ from: "2026-12-01", to: "2026-12-13" });
+    expect(nsPeriod("this", 1, "years", now)).toEqual({ from: "2026-01-01", to: "2026-12-13" });
+    expect(nsPeriod("this", 1, "days", now)).toEqual({ from: "2026-12-14", to: "2026-12-14" });
+    // Le 1er du mois, « ce mois » est vide
+    expect(periodDays(nsPeriod("this", 1, "months", new Date("2026-12-01T09:00:00Z")))).toBe(0);
+    expect(previousPeriod({ from: "2026-12-01", to: "2026-12-13" })).toEqual({ from: "2026-11-18", to: "2026-11-30" });
+    expect(periodLabel({ from: "2026-11-14", to: "2026-12-13" })).toBe("du 14 nov. au 13 déc. 2026");
+    expect(periodLabel({ from: "2025-12-14", to: "2026-12-13" })).toBe("du 14 déc. 2025 au 13 déc. 2026");
+  });
+
+  it("découpe la période en jours, semaines ou mois", () => {
+    const d = periodBuckets({ from: "2026-11-14", to: "2026-12-13" });
+    expect(d).toHaveLength(30);
+    expect(d[0]).toMatchObject({ label: "14", partial: false });
+    const w = periodBuckets({ from: "2026-09-14", to: "2026-12-13" });
+    expect(w[0].period).toEqual({ from: "2026-09-14", to: "2026-09-20" });
+    expect(w.at(-1)).toMatchObject({ period: { from: "2026-12-07", to: "2026-12-13" }, partial: false });
+    const m = periodBuckets({ from: "2026-01-01", to: "2026-12-13" });
+    expect(m).toHaveLength(12);
+    expect(m.at(-1)).toMatchObject({ period: { from: "2026-12-01", to: "2026-12-13" }, partial: true });
+    expect(m[0].partial).toBe(false);
+    expect(periodBuckets({ from: "2026-12-14", to: "2026-12-13" })).toEqual([]);
   });
 
   it("donne le chiffre de chaque jour du mois, dans l'ordre", () => {
@@ -68,7 +97,7 @@ describe("netskope", () => {
 
   it("mois et formats", () => {
     expect(previousMonth("2026-01")).toBe("2025-12");
-    expect(availableMonths([day("v", "2026-10-05", []), day("v", "2026-11-05", []), day("v", "2026-12-01", [], "error")])).toEqual(["2026-11", "2026-10"]);
+    expect(dataCoverage([day("v", "2026-10-05", []), day("v", "2026-11-05", []), day("v", "2026-12-01", [], "error")])).toEqual({ oldest: "2026-10-05", newest: "2026-11-05" });
     expect(formatBytes(1536)).toBe("1,5 Ko");
   });
 

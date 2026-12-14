@@ -59,6 +59,12 @@ ancienne.
   reçu (nom sur plusieurs lignes si besoin). Les applications de moins de 4 % du volume (6 %
   sur téléphone) sont regroupées dans un pavé
   « Autres » ; un clic sur ce pavé ouvre une fenêtre avec leur détail (nom, volume, part).
+- Netskope : filtre de période comme sur Cortex et Varonis (« Dernier(s) » ou « Ce / Cette »,
+  nombre, jours, mois ou années), par défaut les 30 derniers jours complets (heure UTC). Les
+  évolutions comparent à la période précédente de même durée. L'historique de la Synthèse
+  suit la période : par jour jusqu'à 45 jours, par semaine jusqu'à 6 mois, par mois au-delà.
+  Le filtre de l'onglet Domaines demande le déploiement de la nouvelle version de
+  netskope-proxy.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
