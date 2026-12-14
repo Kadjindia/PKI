@@ -2,6 +2,8 @@
 // Les graphiques sont en une seule teinte (--viz-*) ; le vert, l'orange et le rouge ne
 // servent qu'à l'état d'un indicateur, toujours avec une icône et un mot.
 
+import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, LabelList,
@@ -465,7 +467,7 @@ function Donut({ top, field, unit, noun }: { readonly top: TopEntry[]; readonly 
   );
 }
 
-interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly other?: boolean; readonly unit?: string }
+interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly other?: boolean; readonly unit?: string; readonly onOpenOthers?: () => void }
 
 /** Coupe un nom en lignes d'au plus `chars` caractères, aux espaces ; abrège en dernier recours. */
 function wrapName(name: string, chars: number, maxLines: number): string[] {
@@ -488,8 +490,21 @@ function wrapName(name: string, chars: number, maxLines: number): string[] {
 }
 
 /** Un pavé du treemap : nom et volume écrits dans le pavé, à la taille qu'il permet. */
-function TreemapCell({ x = 0, y = 0, width = 0, height = 0, index = 0, name, size, fresh: isNew, other, unit }: TreemapCellProps) {
+function TreemapCell({ x = 0, y = 0, width = 0, height = 0, index = 0, name, size, fresh: isNew, other, unit, onOpenOthers }: TreemapCellProps) {
   if (!name) return <g />;
+  const cell = TreemapCellBody({ x, y, width, height, index, name, size, fresh: isNew, other, unit });
+  if (!other || !onOpenOthers) return cell;
+  // Le pavé « Autres » s'ouvre au clic (ou à la touche Entrée) sur le détail des applications regroupées.
+  return (
+    <g role="button" tabIndex={0} aria-label={`${name} : afficher le détail`} style={{ cursor: "pointer", outline: "none" }}
+      onClick={onOpenOthers} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenOthers(); } }}>
+      {cell}
+      {height >= 64 && width >= 90 && <text x={x + width - 8} y={y + height - 10} textAnchor="end" fill="hsl(var(--foreground))" fontSize={11} fontWeight={600} style={{ textDecoration: "underline" }}>Voir le détail</text>}
+    </g>
+  );
+}
+
+function TreemapCellBody({ x = 0, y = 0, width = 0, height = 0, index = 0, name = "", size, fresh: isNew, other, unit }: TreemapCellProps) {
   const fill = other ? "var(--viz-other)" : index === 0 ? "var(--viz-strong)" : index < 3 ? "var(--viz-1)" : "var(--viz-soft)";
   const ink = other || index >= 3 ? "hsl(var(--foreground))" : index === 0 ? "var(--viz-heat-ink)" : "#ffffff";
   const pad = 8;
@@ -524,26 +539,38 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
   // Sur téléphone, les pavés sont plus étroits : on regroupe davantage pour garder des noms lisibles.
   const narrow = useIsMobile();
   const { tiles, grouped } = narrow ? treemapItems(top, 0.06, 6) : treemapItems(top);
+  const [open, setOpen] = useState(false);
+  const total = top.reduce((s, t) => s + t.value, 0) || 1;
+  const groupedTotal = grouped.reduce((s, t) => s + t.value, 0);
   const data = tiles.map((t) => t.label === OTHERS
     ? { name: `Autres (${grouped.length} applications)`, size: t.value, fresh: false, other: true }
     : { name: t.label, size: t.value, fresh: fresh.has(t.label), other: false });
   return (
-    <div className="space-y-3">
+    <div>
       <div className="h-[340px] sm:h-[360px]" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
         <ResponsiveContainer width="100%" height="100%">
-          <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false} content={<TreemapCell unit={unit} />}>
+          <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false} content={<TreemapCell unit={unit} onOpenOthers={() => setOpen(true)} />}>
             <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [formatValue(Number(v), unit), `${item?.payload?.name ?? ""}${item?.payload?.fresh ? " (nouvelle)" : ""}`]} />
           </Treemap>
         </ResponsiveContainer>
       </div>
-      {grouped.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">Dans « Autres » (moins de {narrow ? 6 : 2} % du volume chacune) :</p>
-          <ul className="flex flex-wrap gap-1.5 text-xs">
-            {grouped.map((t) => <li key={t.label} className="rounded-md border border-border px-2 py-0.5"><span className="text-muted-foreground">{t.label}</span> <span className="font-semibold tabular-nums">{formatValue(t.value, unit)}</span>{fresh.has(t.label) && <span className="ml-1 font-bold">· nouvelle</span>}</li>)}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Autres applications à risque ({grouped.length})</DialogTitle>
+            <DialogDescription>Applications pesant chacune moins de {narrow ? 6 : 2} % du volume envoyé ce mois. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
+            {grouped.map((t) => (
+              <li key={t.label} className="flex items-center gap-3 py-2">
+                <span className="flex-1 min-w-0 break-words">{t.label}{fresh.has(t.label) && <span className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold border border-border">NOUVELLE</span>}</span>
+                <span className="font-semibold tabular-nums">{formatValue(t.value, unit)}</span>
+                <span className="w-14 text-right text-xs text-muted-foreground tabular-nums">{t.value / total < 0.001 ? "< 0,1 %" : pctText(Math.round((t.value / total) * 1000) / 10)}</span>
+              </li>
+            ))}
           </ul>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -749,7 +776,7 @@ function ShadowTheme(d: ThemeData) {
         <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume de données envoyé chaque jour vers des applications à confiance faible ou basse">
           {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" /> : noDaily}
         </Panel>
-        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par chaque application à risque ; la taille du pavé suit le volume">
+        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par chaque application à risque ; la taille du pavé suit le volume. Cliquez sur « Autres » pour le détail des plus petites.">
           {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
         </Panel>
       </div>
