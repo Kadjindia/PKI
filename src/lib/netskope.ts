@@ -468,6 +468,21 @@ export function dailyBreakdown(q: NsQuery, results: NsResult[], month: string, m
   };
 }
 
+/**
+ * Pavés du treemap : les applications sous `minShare` du total, ou au-delà des `max`
+ * premières, sont regroupées dans un pavé « Autres » pour que chaque pavé reste lisible.
+ */
+export function treemapItems(top: TopEntry[], minShare = 0.02, max = 12): { tiles: TopEntry[]; grouped: TopEntry[] } {
+  const sorted = [...top].filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
+  const total = sorted.reduce((s, t) => s + t.value, 0);
+  const tiles: TopEntry[] = [];
+  const grouped: TopEntry[] = [];
+  for (const t of sorted) (tiles.length < max && t.value >= total * minShare ? tiles : grouped).push(t);
+  if (grouped.length === 1 && tiles.length < max) return { tiles: [...tiles, grouped[0]], grouped: [] };
+  if (grouped.length > 0) tiles.push({ label: OTHERS, value: grouped.reduce((s, t) => s + t.value, 0) });
+  return { tiles, grouped };
+}
+
 /** Répartition sur 100 cases (plus forts restes) : la somme fait toujours 100. */
 export function waffle(top: TopEntry[]): { label: string; cells: number }[] {
   const total = top.reduce((s, t) => s + t.value, 0);
