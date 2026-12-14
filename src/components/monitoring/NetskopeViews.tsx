@@ -402,10 +402,10 @@ function StatBand({ items }: { readonly items: { label: string; value: string; s
 const noDaily = <p className="text-sm text-muted-foreground">Pas de détail jour par jour pour un domaine : les chiffres par domaine sont mensuels.</p>;
 
 /** Aire jour par jour, en dégradé. */
-function DailyArea({ points, format, title }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string }) {
+function DailyArea({ points, format, title, className = "h-56" }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string; readonly className?: string }) {
   const peak = points.reduce<{ day: string; value: number } | null>((m, p) => (m === null || p.value > m.value ? p : m), null);
   return (
-    <div className="h-56" role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
+    <div className={className} role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 22, right: 8, left: 4, bottom: 0 }}>
           <defs>
@@ -459,7 +459,7 @@ function Donut({ top, field, unit, noun }: { readonly top: TopEntry[]; readonly 
           </PieChart>
         </ResponsiveContainer>
         <div className="absolute inset-0 grid place-items-center pointer-events-none text-center">
-          <span className="text-xl font-bold leading-tight" title={formatValue(total, unit)}>{formatCompact(total, unit)}<span className="block text-[11px] font-normal text-muted-foreground max-w-[6.5rem] leading-tight">{noun ?? "au total"}</span></span>
+          <span className="text-xl font-bold leading-tight" title={formatValue(total, unit)}>{formatCompact(total, unit)}<span className="block text-[10px] font-normal text-muted-foreground max-w-[5.5rem] mx-auto leading-tight">{noun ?? "au total"}</span></span>
         </div>
       </div>
       <div className="w-full min-w-0"><Legend items={items} field={field} unit={unit} /></div>
@@ -469,12 +469,29 @@ function Donut({ top, field, unit, noun }: { readonly top: TopEntry[]; readonly 
 
 interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly other?: boolean; readonly unit?: string; readonly onOpenOthers?: () => void }
 
+let measureCanvas: HTMLCanvasElement | null = null;
+/** Largeur moyenne d'un caractère du texte, mesurée avec la police de la page (estimation à défaut). */
+function charWidth(text: string, size: number): number {
+  try {
+    measureCanvas ??= document.createElement("canvas");
+    const ctx = measureCanvas.getContext("2d");
+    if (ctx && text) {
+      ctx.font = `700 ${size}px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`;
+      const w = ctx.measureText(text).width;
+      if (w > 0) return (w / text.length) * 1.05;
+    }
+  } catch { /* rendu hors navigateur */ }
+  return size * 0.6;
+}
+
 /** Coupe un nom en lignes d'au plus `chars` caractères, aux espaces ; abrège en dernier recours. */
-function wrapName(name: string, chars: number, maxLines: number): string[] {
+function wrapName(name: string, chars: number, maxLines: number, split = false): string[] {
   const max = Math.max(3, chars);
   const lines: string[] = [];
   let line = "";
-  for (const word of name.split(/\s+/)) {
+  // Un mot plus long qu'une ligne est coupé en morceaux égaux plutôt qu'abrégé.
+  const words = name.split(/\s+/).flatMap((w) => (split && w.length > max ? w.match(new RegExp(`.{1,${Math.ceil(w.length / Math.ceil(w.length / max))}}`, "g")) ?? [w] : [w]));
+  for (const word of words) {
     const next = line ? `${line} ${word}` : word;
     if (next.length <= max) { line = next; continue; }
     if (line) lines.push(line);
@@ -517,9 +534,15 @@ function TreemapCellBody({ x = 0, y = 0, width = 0, height = 0, index = 0, name 
     const [line] = wrapName(`${name} · ${value}`, Math.floor(room / (11 * 0.6)), 1);
     return <g>{rect}<text x={x + pad} y={y + height / 2 + 4} fill={ink} fontSize={11} fontWeight={600}>{line}</text></g>;
   }
-  const nameSize = width >= 110 ? 13 : 12;
-  const maxLines = Math.max(1, Math.min(3, Math.floor((height - pad * 2 - 18) / (nameSize * 1.2))));
-  const lines = wrapName(name, Math.floor(room / (nameSize * 0.6)), maxLines);
+  // Police la plus grande (13 à 10 px) qui laisse le nom entier ; abrégé seulement à 10 px.
+  // Sinon, à 10 px, un mot trop long est coupé en deux lignes avant d'être abrégé.
+  const fit = (size: number, split = false) => {
+    const maxLines = Math.max(1, Math.min(3, Math.floor((height - pad * 2 - 18) / (size * 1.2))));
+    return wrapName(name, Math.floor(room / charWidth(name, size)), maxLines, split);
+  };
+  const whole = (l: string[]) => !l.some((x) => x.endsWith("…"));
+  const nameSize = [13, 12, 11, 10].find((size) => whole(fit(size))) ?? 10;
+  const lines = whole(fit(nameSize)) ? fit(nameSize) : fit(10, true);
   const valueY = y + pad + nameSize * lines.length * 1.2 + 14;
   const valueSize = room / (value.length * 0.6) >= 12 ? 12 : 10;
   return (
@@ -538,7 +561,8 @@ function TreemapCellBody({ x = 0, y = 0, width = 0, height = 0, index = 0, name 
 function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string> }) {
   // Sur téléphone, les pavés sont plus étroits : on regroupe davantage pour garder des noms lisibles.
   const narrow = useIsMobile();
-  const { tiles, grouped } = narrow ? treemapItems(top, 0.06, 6) : treemapItems(top);
+  const share = narrow ? 0.06 : 0.03;
+  const { tiles, grouped } = narrow ? treemapItems(top, share, 6) : treemapItems(top, share, 10);
   const [open, setOpen] = useState(false);
   const total = top.reduce((s, t) => s + t.value, 0) || 1;
   const groupedTotal = grouped.reduce((s, t) => s + t.value, 0);
@@ -558,7 +582,7 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Autres applications à risque ({grouped.length})</DialogTitle>
-            <DialogDescription>Applications pesant chacune moins de {narrow ? 6 : 2} % du volume envoyé ce mois. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
+            <DialogDescription>Applications pesant chacune moins de {Math.round(share * 100)} % du volume envoyé ce mois. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
           </DialogHeader>
           <ul className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
             {grouped.map((t) => (
@@ -772,11 +796,11 @@ function ShadowTheme(d: ThemeData) {
         { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(appsNow.top.length) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
         { label: "Nouvelles ce mois", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas le mois précédent : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
       ]} />
-      <div className="grid gap-4">
-        <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume de données envoyé chaque jour vers des applications à confiance faible ou basse">
-          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" /> : noDaily}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
+          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[300px] sm:h-[360px]" /> : noDaily}
         </Panel>
-        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par chaque application à risque ; la taille du pavé suit le volume. Cliquez sur « Autres » pour le détail des plus petites.">
+        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
           {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
         </Panel>
       </div>
