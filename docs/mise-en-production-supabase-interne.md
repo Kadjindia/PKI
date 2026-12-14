@@ -222,6 +222,25 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
    vérifier les colonnes `E_MAIL` et `DOMAINE`, puis **Importer**. Seules l'empreinte SHA-256 de
    l'e-mail et le domaine quittent le navigateur. À refaire à chaque mise à jour de la base RH.
 5. **Calcul (RSSI, Studio)** : `SELECT public.call_netskope();` (plusieurs fois à 2 minutes
-   d'intervalle) : les 7 derniers jours sont recalculés avec le découpage. Contrôle :
+   d'intervalle) : les 60 derniers jours sont recalculés avec le découpage. Contrôle :
    `SELECT query_key, round(avg(match_rate) * 100) AS rattache_pct FROM public.netskope_results
    WHERE by_domain IS NOT NULL GROUP BY 1;`
+
+### Netskope : correction de la période (décembre 2026)
+
+Netskope ignorait la période demandée : chaque « journée » enregistrée contenait en réalité tout
+l'historique conservé par Netskope (environ 100 fois trop). La fonction écrit désormais la
+période dans la requête (`timestamp gte … and timestamp lt …`), ce qui a été vérifié contre
+Advanced Analytics à l'octet près.
+
+1. **Ticket DSI** : remplacer le dossier `netskope-proxy` (avec qualys-proxy), puis
+   `docker compose up -d --force-recreate functions`. Aucune nouvelle variable. La migration
+   `20261210090000_netskope_domaines.sql` doit être passée avant.
+2. **Après le déploiement seulement (RSSI, Studio)** : effacer les résultats faux.
+   `DELETE FROM public.netskope_results;`
+3. **Recalcul (RSSI, Studio)** : `SELECT public.call_netskope();` toutes les 2 minutes, jusqu'à
+   ce que les 60 derniers jours soient remplis. Contrôle :
+   `SELECT period_start, count(*) FROM public.netskope_results GROUP BY 1 ORDER BY 1 DESC;`
+   (une ligne par requête du catalogue et par jour).
+4. **Contrôle (RSSI)** : onglet Netskope avec `?diag=1`, **Essayer** une requête sur 24 heures
+   et comparer avec Advanced Analytics sur les mêmes heures (fuseau UTC).

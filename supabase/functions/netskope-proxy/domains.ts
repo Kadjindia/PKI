@@ -121,3 +121,16 @@ export function averageMatchRate(days: DayResult[]): number | null {
   const rates = days.map((d) => d.match_rate).filter((r): r is number => typeof r === "number");
   return rates.length ? rates.reduce((s, r) => s + r, 0) / rates.length : null;
 }
+
+/**
+ * Filtre de période ajouté à la requête. Netskope ignore start_time et end_time sur la
+ * recherche d'événements et renvoie alors tout l'historique conservé (vérifié en décembre 2026
+ * contre Advanced Analytics). L'état des postes (clientstatus) est un instantané : pas de filtre.
+ */
+export function withPeriod(endpoint: string, query: unknown, from: Date, to: Date): string | undefined {
+  const q = typeof query === "string" ? query.trim() : "";
+  if (!endpoint.startsWith("events/datasearch/") || endpoint === "events/datasearch/clientstatus") return q || undefined;
+  const clause = `timestamp gte ${Math.floor(from.getTime() / 1000)} and timestamp lt ${Math.floor(to.getTime() / 1000)}`;
+  if (!q) return clause;
+  return /\bor\b/i.test(q) ? `(${q}) and ${clause}` : `${q} and ${clause}`;
+}

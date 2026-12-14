@@ -126,7 +126,7 @@ describe("netskope", () => {
   });
 });
 
-import { splitByDomain, rollupMonth, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
+import { splitByDomain, rollupMonth, withPeriod, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
 import { domainIndicator, domainList, domainUsers, perHundred, type DomainData } from "@/lib/netskope";
 
 describe("netskope par domaine", () => {
@@ -284,5 +284,25 @@ describe("pavés du treemap", () => {
     const one = treemapItems(apps([980, 10]));
     expect(one.tiles.map((t) => t.label)).toEqual(["app0", "app1"]);
     expect(one.grouped).toEqual([]);
+  });
+});
+
+describe("withPeriod (période écrite dans la requête Netskope)", () => {
+  const from = new Date("2026-12-12T00:00:00Z");
+  const to = new Date("2026-12-13T00:00:00Z");
+  it("ajoute la journée UTC à la requête du catalogue", () => {
+    expect(withPeriod("events/datasearch/application", "activity eq 'Upload'", from, to))
+      .toBe("activity eq 'Upload' and timestamp gte 1797033600 and timestamp lt 1797120000");
+  });
+  it("requête vide : le filtre de période seul", () => {
+    expect(withPeriod("events/datasearch/alert", undefined, from, to)).toBe("timestamp gte 1797033600 and timestamp lt 1797120000");
+  });
+  it("met la requête entre parenthèses si elle contient « or »", () => {
+    expect(withPeriod("events/datasearch/page", "ccl eq 'poor' or ccl eq 'low'", from, to))
+      .toBe("(ccl eq 'poor' or ccl eq 'low') and timestamp gte 1797033600 and timestamp lt 1797120000");
+  });
+  it("laisse l'état des postes et les autres endpoints tels quels", () => {
+    expect(withPeriod("events/datasearch/clientstatus", "", from, to)).toBeUndefined();
+    expect(withPeriod("infrastructure/publishers", "x eq 1", from, to)).toBe("x eq 1");
   });
 });
