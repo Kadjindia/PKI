@@ -17,7 +17,7 @@
 // SHA-256 de l'e-mail, table rh_domaines) et n'enregistre que les totaux par domaine.
 // Aucune adresse ni aucun nom n'est écrit en base ou dans les journaux.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { averageMatchRate, rollupMonth, splitByDomain, userOf, type DayResult, type Display, type Row } from "./domains.ts";
+import { averageMatchRate, rollupMonth, splitByDomain, userOf, withPeriod, type DayResult, type Display, type Row } from "./domains.ts";
 
 // Adresse du tenant acceptée avec ou sans https:// et / final
 const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT")?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
@@ -43,7 +43,8 @@ const DAY = 86_400_000;
 // Budget du calcul planifié : un appel lancé juste avant la limite (30 s au plus, sans nouvelle
 // tentative) reste sous le temps maximal d'une fonction.
 const CRON_BUDGET_MS = 60_000;
-const BACKFILL_DAYS = 7;
+// Jours recalculés s'ils manquent : 60, pour que la vue de 30 jours ait sa période précédente
+const BACKFILL_DAYS = 60;
 const KEEP_DAYS = 400;
 
 // Découpage par domaine : lignes par page, pages au plus
@@ -59,6 +60,7 @@ interface Call { status: number; rows: Record<string, unknown>[]; total: number;
 // ---------------------------------------------------------------------------
 
 const isDatasearch = (endpoint: string) => endpoint.startsWith("events/datasearch/");
+
 
 /** Lignes d'une réponse Netskope, quelle que soit son enveloppe. */
 function rowsOf(body: unknown): Record<string, unknown>[] {
@@ -78,8 +80,9 @@ function rowsOf(body: unknown): Record<string, unknown>[] {
 
 async function callNetskope(endpoint: string, params: Record<string, unknown>, from: Date, to: Date, retry = true, maxRows = MAX_ROWS): Promise<Call> {
   const url = new URL(`https://${NETSKOPE_TENANT}/api/v2/${endpoint}`);
+  const withTime = { ...params, query: withPeriod(endpoint, params.query, from, to) };
   for (const name of PARAM_NAMES) {
-    const v = params[name];
+    const v = withTime[name];
     if (v !== undefined && v !== null && v !== "") url.searchParams.set(name, String(v));
   }
   if (isDatasearch(endpoint)) {

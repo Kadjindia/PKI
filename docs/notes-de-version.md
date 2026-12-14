@@ -65,6 +65,11 @@ ancienne.
   suit la période : par jour jusqu'à 45 jours, par semaine jusqu'à 6 mois, par mois au-delà.
   Le filtre de l'onglet Domaines demande le déploiement de la nouvelle version de
   netskope-proxy.
+- Netskope : correction des chiffres. Netskope ignorait la période demandée et renvoyait tout
+  son historique à chaque calcul (valeurs environ 100 fois trop fortes, presque identiques d'un
+  jour à l'autre). La période est maintenant écrite dans chaque requête ; les chiffres
+  concordent avec Advanced Analytics. Après le déploiement de netskope-proxy, les anciens
+  résultats sont effacés et les 60 derniers jours recalculés.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
