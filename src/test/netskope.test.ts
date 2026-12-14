@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { treemapItems, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, availableMonths, indicator, monthFigure, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -234,5 +234,26 @@ describe("nombres courts et unités", () => {
   });
   it("dit ce que compte chaque requête", () => {
     for (const k of Object.keys(QUERY_HELP)) expect(COUNT_NOUN[k]).toBeTruthy();
+  });
+});
+
+describe("pavés du treemap", () => {
+  const apps = (vals: number[]) => vals.map((value, i) => ({ label: `app${i}`, value }));
+  it("regroupe les applications sous 2 % dans « Autres »", () => {
+    const { tiles, grouped } = treemapItems(apps([500, 300, 150, 30, 10, 10]));
+    expect(tiles.map((t) => t.label)).toEqual(["app0", "app1", "app2", "app3", "Autres"]);
+    expect(grouped.map((t) => t.label)).toEqual(["app4", "app5"]);
+    expect(tiles.at(-1)?.value).toBe(20);
+  });
+  it("plafonne à 12 pavés et conserve le total", () => {
+    const { tiles } = treemapItems(apps(Array.from({ length: 20 }, () => 10)));
+    expect(tiles).toHaveLength(13);
+    expect(tiles.reduce((s, t) => s + t.value, 0)).toBe(200);
+  });
+  it("ne crée pas d'« Autres » pour rien", () => {
+    expect(treemapItems(apps([60, 40])).grouped).toEqual([]);
+    const one = treemapItems(apps([980, 10]));
+    expect(one.tiles.map((t) => t.label)).toEqual(["app0", "app1"]);
+    expect(one.grouped).toEqual([]);
   });
 });

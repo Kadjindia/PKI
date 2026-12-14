@@ -2,6 +2,7 @@
 // Les graphiques sont en une seule teinte (--viz-*) ; le vert, l'orange et le rouge ne
 // servent qu'à l'état d'un indicateur, toujours avec une icône et un mot.
 
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ResponsiveContainer, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, LabelList,
   AreaChart, Area, LineChart, Line, PieChart, Pie, Treemap, ReferenceLine, ReferenceDot,
@@ -10,7 +11,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Info, Minus, Users } from "l
 import { Card, CardContent } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
+  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, treemapItems, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
   abandonRate, attentionPoints, comexStatus, comexValue, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
   evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, newLabels, perHundred, previousMonth, samePeriodBefore,
   type ComexDef, type DomainData, type Indicator, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
@@ -402,7 +403,7 @@ const noDaily = <p className="text-sm text-muted-foreground">Pas de détail jour
 function DailyArea({ points, format, title }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string }) {
   const peak = points.reduce<{ day: string; value: number } | null>((m, p) => (m === null || p.value > m.value ? p : m), null);
   return (
-    <div className="h-64" role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
+    <div className="h-56" role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 22, right: 8, left: 4, bottom: 0 }}>
           <defs>
@@ -464,46 +465,85 @@ function Donut({ top, field, unit, noun }: { readonly top: TopEntry[]; readonly 
   );
 }
 
-interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly unit?: string }
+interface TreemapCellProps { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly index?: number; readonly name?: string; readonly size?: number; readonly fresh?: boolean; readonly other?: boolean; readonly unit?: string }
 
-/** Un pavé du treemap. */
-function TreemapCell({ x = 0, y = 0, width = 0, height = 0, index = 0, name, size, fresh: isNew, unit }: TreemapCellProps) {
+/** Coupe un nom en lignes d'au plus `chars` caractères, aux espaces ; abrège en dernier recours. */
+function wrapName(name: string, chars: number, maxLines: number): string[] {
+  const max = Math.max(3, chars);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of name.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= max) { line = next; continue; }
+    if (line) lines.push(line);
+    line = word;
+  }
+  if (line) lines.push(line);
+  const kept = lines.slice(0, maxLines);
+  const cut = lines.length > maxLines || kept.some((l) => l.length > max);
+  if (!cut) return kept;
+  const last = kept.length - 1;
+  kept[last] = `${kept[last].slice(0, max - 1)}…`;
+  return kept.map((l, i) => (i < last && l.length > max ? `${l.slice(0, max - 1)}…` : l));
+}
+
+/** Un pavé du treemap : nom et volume écrits dans le pavé, à la taille qu'il permet. */
+function TreemapCell({ x = 0, y = 0, width = 0, height = 0, index = 0, name, size, fresh: isNew, other, unit }: TreemapCellProps) {
   if (!name) return <g />;
-  const fill = index === 0 ? "var(--viz-strong)" : index < 3 ? "var(--viz-1)" : "var(--viz-soft)";
-  const ink = index === 0 ? "var(--viz-heat-ink)" : index < 3 ? "#ffffff" : "hsl(var(--foreground))";
+  const fill = other ? "var(--viz-other)" : index === 0 ? "var(--viz-strong)" : index < 3 ? "var(--viz-1)" : "var(--viz-soft)";
+  const ink = other || index >= 3 ? "hsl(var(--foreground))" : index === 0 ? "var(--viz-heat-ink)" : "#ffffff";
+  const pad = 8;
+  const value = formatValue(size ?? 0, unit);
+  const room = width - pad * 2;
+  const rect = <rect x={x} y={y} width={width} height={height} rx={6} fill={fill} stroke="hsl(var(--card))" strokeWidth={3} />;
+  if (room < 18 || height < 16) return <g>{rect}</g>;
+  if (height < 44) {
+    // Pavé bas : nom et volume sur une seule ligne.
+    const [line] = wrapName(`${name} · ${value}`, Math.floor(room / (11 * 0.6)), 1);
+    return <g>{rect}<text x={x + pad} y={y + height / 2 + 4} fill={ink} fontSize={11} fontWeight={600}>{line}</text></g>;
+  }
+  const nameSize = width >= 110 ? 13 : 12;
+  const maxLines = Math.max(1, Math.min(3, Math.floor((height - pad * 2 - 18) / (nameSize * 1.2))));
+  const lines = wrapName(name, Math.floor(room / (nameSize * 0.6)), maxLines);
+  const valueY = y + pad + nameSize * lines.length * 1.2 + 14;
+  const valueSize = room / (value.length * 0.6) >= 12 ? 12 : 10;
   return (
     <g>
-      <rect x={x} y={y} width={width} height={height} rx={6} fill={fill} stroke="hsl(var(--card))" strokeWidth={3} />
-      {width > 60 && height > 34 && (
-        <>
-          <text x={x + 10} y={y + 20} fill={ink} fontSize={12} fontWeight={600}>{name.length > (width - 14) / 7.5 ? `${name.slice(0, Math.max(3, Math.floor((width - 14) / 7.5) - 1))}…` : name}</text>
-          <text x={x + 10} y={y + 36} fill={ink} fontSize={11} opacity={0.9}>{formatValue(size ?? 0, unit)}</text>
-        </>
-      )}
-      {isNew && width > 60 && height > 52 && <text x={x + 10} y={y + 52} fill={ink} fontSize={10} fontWeight={700}>NOUVELLE</text>}
+      {rect}
+      <text x={x + pad} y={y + pad + nameSize} fill={ink} fontSize={nameSize} fontWeight={700}>
+        {lines.map((l, i) => <tspan key={i} x={x + pad} dy={i === 0 ? 0 : nameSize * 1.2}>{l}</tspan>)}
+      </text>
+      <text x={x + pad} y={valueY} fill={ink} fontSize={valueSize} opacity={0.92}>{value}</text>
+      {isNew && valueY + 16 < y + height && <text x={x + pad} y={valueY + 15} fill={ink} fontSize={10} fontWeight={700}>NOUVELLE</text>}
     </g>
   );
 }
 
-/** Treemap : chaque application est un pavé proportionnel au volume ; les nouvelles sont signalées. */
+/** Treemap : chaque application est un pavé proportionnel au volume ; les plus petites sont regroupées. */
 function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string> }) {
-  const data = top.slice(0, 12).map((t) => ({ name: t.label, size: t.value, fresh: fresh.has(t.label) }));
-  const rest = data.slice(3);
+  // Sur téléphone, les pavés sont plus étroits : on regroupe davantage pour garder des noms lisibles.
+  const narrow = useIsMobile();
+  const { tiles, grouped } = narrow ? treemapItems(top, 0.06, 6) : treemapItems(top);
+  const data = tiles.map((t) => t.label === OTHERS
+    ? { name: `Autres (${grouped.length} applications)`, size: t.value, fresh: false, other: true }
+    : { name: t.label, size: t.value, fresh: fresh.has(t.label), other: false });
   return (
-    <div className="space-y-2">
-    <div className="h-56" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
-      <ResponsiveContainer width="100%" height="100%">
-        <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false}
-          content={<TreemapCell unit={unit} />}>
-          <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [formatValue(Number(v), unit), `${item?.payload?.name ?? ""}${item?.payload?.fresh ? " (nouvelle)" : ""}`]} />
-        </Treemap>
-      </ResponsiveContainer>
-    </div>
-    {rest.length > 0 && (
-      <ul className="flex flex-wrap gap-1.5 text-xs">
-        {rest.map((t) => <li key={t.name} className="rounded-md border border-border px-2 py-0.5"><span className="text-muted-foreground">{t.name}</span> <span className="font-semibold tabular-nums">{formatValue(t.size, unit)}</span>{t.fresh && <span className="ml-1 font-bold">· nouvelle</span>}</li>)}
-      </ul>
-    )}
+    <div className="space-y-3">
+      <div className="h-[340px] sm:h-[360px]" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
+        <ResponsiveContainer width="100%" height="100%">
+          <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false} content={<TreemapCell unit={unit} />}>
+            <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [formatValue(Number(v), unit), `${item?.payload?.name ?? ""}${item?.payload?.fresh ? " (nouvelle)" : ""}`]} />
+          </Treemap>
+        </ResponsiveContainer>
+      </div>
+      {grouped.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Dans « Autres » (moins de {narrow ? 6 : 2} % du volume chacune) :</p>
+          <ul className="flex flex-wrap gap-1.5 text-xs">
+            {grouped.map((t) => <li key={t.label} className="rounded-md border border-border px-2 py-0.5"><span className="text-muted-foreground">{t.label}</span> <span className="font-semibold tabular-nums">{formatValue(t.value, unit)}</span>{fresh.has(t.label) && <span className="ml-1 font-bold">· nouvelle</span>}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -705,11 +745,11 @@ function ShadowTheme(d: ThemeData) {
         { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(appsNow.top.length) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
         { label: "Nouvelles ce mois", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas le mois précédent : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
       ]} />
-      <div className="grid gap-4 lg:grid-cols-5">
-        <Panel className="lg:col-span-3" title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume de données envoyé chaque jour vers des applications à confiance faible ou basse">
+      <div className="grid gap-4">
+        <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume de données envoyé chaque jour vers des applications à confiance faible ou basse">
           {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" /> : noDaily}
         </Panel>
-        <Panel className="lg:col-span-2" title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par chaque application ; la taille du pavé suit le volume">
+        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par chaque application à risque ; la taille du pavé suit le volume">
           {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
         </Panel>
       </div>
