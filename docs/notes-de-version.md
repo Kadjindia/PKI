@@ -57,7 +57,7 @@ ancienne.
 - Netskope, onglet Shadow IT : « Où partent les données » passe sur toute la largeur et chaque
   pavé affiche le nom de l'application et le volume reçu (nom sur plusieurs lignes si besoin).
   Les applications de moins de 2 % du volume (6 % sur téléphone) sont regroupées dans un pavé
-  « Autres », détaillé sous le graphique.
+  « Autres » ; un clic sur ce pavé ouvre une fenêtre avec leur détail (nom, volume, part).
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
