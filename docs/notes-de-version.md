@@ -48,8 +48,16 @@ ancienne.
   données), courbes et anneau par outil (IA générative), jauge, entonnoir et courbe du taux
   d'abandon (Culture cyber), anneau avec cible de 98 % et grille de 100 cases (Postes). Les
   domaines sont comparés sur une carte de chaleur. Le bleu porte les données, trois couleurs au
-  plus distinguent les séries ; le vert, l'orange et le rouge restent réservés aux états. Une infobulle explique chaque indicateur. L'évolution d'un
-  mois commencé est comparée aux mêmes jours du mois précédent.
+  plus distinguent les séries ; le vert, l'orange et le rouge restent réservés aux états. Une
+  infobulle explique chaque indicateur. L'évolution d'un mois commencé est comparée aux mêmes
+  jours du mois précédent.
+- Netskope : chaque nombre dit ce qu'il compte (actions, alertes, incidents, postes, menaces).
+  Les grands nombres sont abrégés sur les axes et au centre des anneaux (18 M, 750 k), et le
+  total du mois de chaque série est écrit sous les courbes.
+- Netskope, onglet Shadow IT : « Où partent les données » passe sur toute la largeur et chaque
+  pavé affiche le nom de l'application et le volume reçu (nom sur plusieurs lignes si besoin).
+  Les applications de moins de 2 % du volume (6 % sur téléphone) sont regroupées dans un pavé
+  « Autres », détaillé sous le graphique.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
