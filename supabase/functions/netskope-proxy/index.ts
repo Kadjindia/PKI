@@ -322,31 +322,45 @@ async function history(admin: Admin) {
   return json({ queries: queries ?? [], results: results ?? [] });
 }
 
-/** Totaux par domaine d'un mois (AAAA-MM) et du mois précédent, requête par requête. */
-async function domains(admin: Admin, month: string) {
-  if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Mois invalide" }, 400);
-  const [y, m] = month.split("-").map(Number);
-  const prev = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
-  const end = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+/**
+ * Totaux par domaine d'une période de jours UTC (from et to inclus, AAAA-MM-JJ) et de la
+ * période précédente de même durée, requête par requête. Un mois AAAA-MM reste accepté.
+ */
+async function domains(admin: Admin, body: Record<string, unknown>) {
+  const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+  let from: string, to: string;
+  if (isDay(body.from) && isDay(body.to)) {
+    from = body.from; to = body.to;
+  } else if (typeof body.month === "string" && /^\d{4}-\d{2}$/.test(body.month)) {
+    const [y, m] = body.month.split("-").map(Number);
+    from = `${body.month}-01`; to = isoDay(new Date(Date.UTC(y, m, 0)));
+  } else {
+    return json({ error: "Période invalide" }, 400);
+  }
+  const span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) + 1;
+  if (span < 1 || span > KEEP_DAYS) return json({ error: "Période invalide" }, 400);
+  const prevTo = isoDay(new Date(Date.parse(`${from}T00:00:00Z`) - DAY));
+  const prevFrom = isoDay(new Date(Date.parse(`${from}T00:00:00Z`) - span * DAY));
+  const current = `${from}_${to}`, previous = `${prevFrom}_${prevTo}`;
 
   const { data: queries } = await admin.from("netskope_queries").select("key, display").eq("split_domain", true);
   const { data: rows, error } = await admin.from("netskope_results")
     .select("query_key, period_start, by_domain, match_rate")
-    .gte("period_start", `${prev}-01`).lt("period_start", end).eq("status", "done").not("by_domain", "is", null);
+    .gte("period_start", prevFrom).lte("period_start", to).eq("status", "done").not("by_domain", "is", null);
   if (error) return json({ error: error.message }, 500);
 
-  const out: Record<string, Record<string, unknown>> = { [month]: {}, [prev]: {} };
+  const out: Record<string, Record<string, unknown>> = { [current]: {}, [previous]: {} };
   const all: DayResult[] = [];
   for (const q of queries ?? []) {
-    for (const mm of [month, prev]) {
+    for (const [key, a, z] of [[current, from, to], [previous, prevFrom, prevTo]]) {
       const days = ((rows ?? []) as (DayResult & { query_key: string })[])
-        .filter((r) => r.query_key === q.key && r.period_start.startsWith(mm));
-      if (mm === month) all.push(...days);
+        .filter((r) => r.query_key === q.key && r.period_start.slice(0, 10) >= a && r.period_start.slice(0, 10) <= z);
+      if (key === current) all.push(...days);
       const figure = rollupMonth(days, (q.display ?? {}) as Display);
-      if (Object.keys(figure).length) out[mm][q.key] = figure;
+      if (Object.keys(figure).length) out[key][q.key] = figure;
     }
   }
-  return json({ month, previous: prev, figures: out, matchRate: averageMatchRate(all) });
+  return json({ month: current, previous, figures: out, matchRate: averageMatchRate(all) });
 }
 
 /** Remplace le référentiel RH : [{ h: empreinte SHA-256, d: domaine }]. */
@@ -425,7 +439,7 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   if (body.action === "history") return await history(admin);
-  if (body.action === "domains") return await domains(admin, String(body.month ?? ""));
+  if (body.action === "domains") return await domains(admin, body);
 
   if (body.action === "import_rh" || body.action === "rh_status") {
     if (role !== "rssi") return json({ error: "Référentiel RH réservé au profil RSSI" }, 403);

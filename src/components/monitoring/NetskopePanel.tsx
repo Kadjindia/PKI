@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Cloud, Copy, Loader2, Play, Stethoscope, Upload } from "lucide-react";
+import { Calendar, Cloud, Copy, Info, Loader2, Play, Stethoscope, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AXES, THEMES, availableMonths, domainList, type DomainData, type NsQuery, type NsResult } from "@/lib/netskope";
+import { AXES, THEMES, dataCoverage, domainList, nsPeriod, periodDays, periodLabel, type DomainData, type NsPeriod, type NsQuery, type NsResult, type TimePrefix, type TimeUnit } from "@/lib/netskope";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DomainHeatmap, SummaryTab, ThemeTab, type Scope } from "./NetskopeViews";
@@ -35,7 +35,56 @@ async function callProxy<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-const formatMonth = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+const SELECT_CLASS = "bg-background border border-border text-foreground font-bold text-sm rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-primary outline-none cursor-pointer";
+
+/** Filtre de période, identique à celui des écrans Cortex et Varonis. */
+function PeriodFilter({ prefix, setPrefix, value, setValue, unit, setUnit }: {
+  readonly prefix: TimePrefix; readonly setPrefix: (v: TimePrefix) => void;
+  readonly value: number; readonly setValue: (v: number) => void;
+  readonly unit: TimeUnit; readonly setUnit: (v: TimeUnit) => void;
+}) {
+  return (
+    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-secondary/20 p-2 rounded-xl border border-border">
+      <Calendar className="w-4 h-4 text-muted-foreground ml-2" />
+      <select aria-label="Type de période" value={prefix} onChange={(e) => setPrefix(e.target.value as TimePrefix)} className={SELECT_CLASS}>
+        <option value="last">Dernier(s)</option>
+        <option value="this">Ce/Cette</option>
+      </select>
+      {prefix === "last" && (
+        <input aria-label="Nombre" type="number" min="1" value={value} onChange={(e) => setValue(Math.max(1, Number(e.target.value) || 1))}
+          className="bg-background border border-border text-foreground font-bold text-sm rounded-lg px-3 py-1.5 w-20 focus:ring-2 focus:ring-primary outline-none" />
+      )}
+      <select aria-label="Unité" value={unit} onChange={(e) => setUnit(e.target.value as TimeUnit)} className={SELECT_CLASS}>
+        <option value="days">{prefix === "this" ? "Jour" : "Jour(s)"}</option>
+        <option value="months">Mois</option>
+        <option value="years">{prefix === "this" ? "Année" : "Année(s)"}</option>
+      </select>
+    </div>
+  );
+}
+
+/** Période affichée en clair, et avertissements : journée en cours non calculée, période avant les premières données. */
+function PeriodNotice({ period, coverage }: { readonly period: NsPeriod; readonly coverage: { oldest: string; newest: string } | null }) {
+  const days = periodDays(period);
+  const today = new Date().toISOString().slice(0, 10);
+  let warning: string | null = null;
+  if (days === 0 || period.from >= today) warning = "Les chiffres d'une journée sont calculés le lendemain matin (vers 6 h 30) : la journée en cours n'est pas encore disponible. Choisissez « Dernier(s) 1 jour » pour voir hier.";
+  else if (coverage && period.from < coverage.oldest) warning = `Les données Netskope commencent le ${periodLabel({ from: coverage.oldest, to: coverage.oldest }).replace(/^le /, "")} : la période choisie n'est couverte qu'en partie, et la comparaison avec la période précédente peut manquer.`;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">
+        Période affichée : <span className="font-semibold text-foreground">{periodLabel(period)}</span>{days > 1 && ` (${days} jours)`}, en heure UTC.
+        Les évolutions comparent à la période précédente de même durée.
+      </p>
+      {warning && (
+        <p className="flex items-start gap-2 p-3 rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-600 text-sm">
+          <Info className="w-4 h-4 mt-0.5 shrink-0" /> {warning}
+        </p>
+      )}
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Diagnostic (RSSI, ?diag=1)
@@ -269,15 +318,17 @@ export default function NetskopePanel() {
 
   const queries = useMemo(() => (data?.queries ?? []).filter((q) => q.enabled), [data]);
   const results = useMemo(() => data?.results ?? [], [data]);
-  const months = useMemo(() => availableMonths(results), [results]);
-  const [picked, setPicked] = useState<string | null>(null);
-  const month = picked ?? months[0] ?? new Date().toISOString().slice(0, 7);
+  const [prefix, setPrefix] = useState<TimePrefix>("last");
+  const [count, setCount] = useState(30);
+  const [unit, setUnit] = useState<TimeUnit>("days");
+  const period = useMemo(() => nsPeriod(prefix, count, unit), [prefix, count, unit]);
+  const coverage = useMemo(() => dataCoverage(results), [results]);
   const byKey = useMemo(() => new Map(queries.map((q) => [q.key, q])), [queries]);
 
   const domainQuery = useQuery({
-    queryKey: ["netskope-domains", month],
-    queryFn: () => callProxy<DomainData>({ action: "domains", month }),
-    enabled: !!data && results.length > 0,
+    queryKey: ["netskope-domains", period.from, period.to],
+    queryFn: () => callProxy<DomainData>({ action: "domains", from: period.from, to: period.to }),
+    enabled: !!data && results.length > 0 && periodDays(period) > 0,
     staleTime: 10 * 60_000,
   });
   const domains = useMemo(() => domainList(domainQuery.data), [domainQuery.data]);
@@ -294,7 +345,7 @@ export default function NetskopePanel() {
           <h2 className="text-2xl font-black text-foreground flex items-center gap-3"><Cloud className="w-7 h-7 text-primary" /> Usages cloud — Netskope</h2>
           <p className="text-sm text-muted-foreground mt-1">Pilotage des risques liés aux usages cloud et web : Shadow IT, fuites de données, IA générative, culture cyber et couverture des postes. Données agrégées, sans information nominative.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {domains.length > 0 && (
             <Select value={domain} onValueChange={setDomainPicked}>
               <SelectTrigger className="w-56" aria-label="Périmètre"><SelectValue /></SelectTrigger>
@@ -304,12 +355,7 @@ export default function NetskopePanel() {
               </SelectContent>
             </Select>
           )}
-          {months.length > 0 && (
-            <Select value={month} onValueChange={setPicked}>
-              <SelectTrigger className="w-48" aria-label="Mois"><SelectValue /></SelectTrigger>
-              <SelectContent>{months.map((m) => <SelectItem key={m} value={m}>{formatMonth(m)}</SelectItem>)}</SelectContent>
-            </Select>
-          )}
+          <PeriodFilter prefix={prefix} setPrefix={setPrefix} value={count} setValue={setCount} unit={unit} setUnit={setUnit} />
         </div>
       </div>
 
@@ -323,21 +369,22 @@ export default function NetskopePanel() {
 
       {data && results.length > 0 && (
         <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+          <PeriodNotice period={period} coverage={coverage} />
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="synthese">Synthèse</TabsTrigger>
             {THEMES.map((t) => <TabsTrigger key={t.axis} value={t.axis}>{t.tab}</TabsTrigger>)}
             <TabsTrigger value="domaines">Domaines</TabsTrigger>
           </TabsList>
-          <TabsContent value="synthese"><SummaryTab byKey={byKey} results={results} month={month} scope={scope} /></TabsContent>
+          <TabsContent value="synthese"><SummaryTab byKey={byKey} results={results} period={period} scope={scope} /></TabsContent>
           {THEMES.map((t) => (
             <TabsContent key={t.axis} value={t.axis}>
-              <ThemeTab axis={t.axis} question={AXES.find((a) => a.key === t.axis)?.question ?? ""} queries={queries} results={results} month={month} scope={scope} />
+              <ThemeTab axis={t.axis} question={AXES.find((a) => a.key === t.axis)?.question ?? ""} queries={queries} results={results} period={period} scope={scope} />
             </TabsContent>
           ))}
           <TabsContent value="domaines" className="space-y-4">
             {domainQuery.data && domains.length > 0
               ? <DomainHeatmap data={domainQuery.data} byKey={byKey} onPick={(d) => { setDomainPicked(d); setTab("synthese"); }} />
-              : <Card><CardContent className="p-6 text-sm text-muted-foreground">Pas encore de chiffres par domaine pour ce mois. Ils apparaissent après l'import de la base RH et le calcul suivant.</CardContent></Card>}
+              : <Card><CardContent className="p-6 text-sm text-muted-foreground">Pas de chiffres par domaine sur cette période. Ils apparaissent après l'import de la base RH et le calcul suivant.</CardContent></Card>}
             {role === "rssi" && <RhImport onImported={() => domainQuery.refetch()} />}
           </TabsContent>
         </Tabs>

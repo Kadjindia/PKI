@@ -15,8 +15,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, treemapItems, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
   abandonRate, attentionPoints, comexStatus, comexValue, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
-  evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, newLabels, perHundred, previousMonth, samePeriodBefore,
-  type ComexDef, type DomainData, type Indicator, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
+  evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, newLabels, perHundred, periodBuckets, periodLabel, previousPeriod,
+  type ComexDef, type DomainData, type Indicator, type NsPeriod, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
 } from "@/lib/netskope";
 
 // ---------------------------------------------------------------------------
@@ -27,29 +27,21 @@ import {
 export interface Scope { domain: string; data: DomainData | undefined }
 type Fig = { value: number; top: TopEntry[] | null };
 
-function scopedIndicator(query: NsQuery, results: NsResult[], month: string, scope: Scope): Indicator {
-  return scope.domain === "all" ? indicator(query, results, month) : domainIndicator(scope.data, query.key, scope.domain);
+function scopedIndicator(query: NsQuery, results: NsResult[], period: NsPeriod, scope: Scope): Indicator {
+  return scope.domain === "all" ? indicator(query, results, period) : domainIndicator(scope.data, query.key, scope.domain);
 }
 
-/** Chiffre du mois et du mois précédent (mêmes jours pour un mois commencé), sur le périmètre. */
-function figures(query: NsQuery, results: NsResult[], month: string, scope: Scope): { now: Fig | null; prev: Fig | null } {
+/** Chiffre de la période et de la période précédente de même durée, sur le périmètre. */
+function figures(query: NsQuery, results: NsResult[], period: NsPeriod, scope: Scope): { now: Fig | null; prev: Fig | null } {
   if (scope.domain !== "all") {
     const d = scope.data;
     return { now: d?.figures[d.month]?.[query.key]?.[scope.domain] ?? null, prev: d?.figures[d.previous]?.[query.key]?.[scope.domain] ?? null };
   }
   const own = results.filter((r) => r.query_key === query.key);
-  return { now: monthFigure(query, own, month), prev: monthFigure(query, samePeriodBefore(query, own, month), previousMonth(month)) };
+  return { now: monthFigure(query, own, period), prev: monthFigure(query, own, previousPeriod(period)) };
 }
 
-const shortMonth = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("fr-FR", { month: "short", timeZone: "UTC" });
 const formatDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
-
-/** Six derniers mois jusqu'au mois affiché (inclus), du plus ancien au plus récent. */
-function lastMonths(month: string, n = 6): string[] {
-  const out = [month];
-  while (out.length < n) out.unshift(previousMonth(out[0]));
-  return out;
-}
 
 // ---------------------------------------------------------------------------
 // Éléments communs
@@ -100,7 +92,7 @@ export function StatusPill({ status, label }: { readonly status: Status | { leve
 
 function Unavailable({ ind, scoped }: { readonly ind: Exclude<Indicator, { state: "ok" }>; readonly scoped?: boolean }) {
   if (ind.state === "missing") {
-    return <p className="text-sm text-muted-foreground">{scoped ? "Pas de données pour ce domaine (ou indicateur non découpé par domaine)." : "Pas encore de données pour ce mois."}</p>;
+    return <p className="text-sm text-muted-foreground">{scoped ? "Pas de données pour ce domaine (ou indicateur non découpé par domaine)." : "Pas de données sur la période."}</p>;
   }
   let reason = "erreur de la source";
   if (ind.httpStatus === 401 || ind.httpStatus === 403) reason = "droit manquant sur le compte de service Netskope";
@@ -114,27 +106,27 @@ function Unavailable({ ind, scoped }: { readonly ind: Exclude<Indicator, { state
 // ---------------------------------------------------------------------------
 
 /**
- * Colonnes par mois (cartes de synthèse) : le mois affiché en plus foncé, chiffre au survol.
- * Un mois en cours, incomplet, est dessiné en clair pour ne pas le lire comme une baisse.
+ * Petites colonnes d'évolution sur la période (jours, semaines ou mois selon sa durée), la
+ * dernière valeur écrite. Un intervalle incomplet (semaine ou mois entamé) est dessiné en clair
+ * pour ne pas le lire comme une baisse.
  */
-function MonthColumns({ points, format, title, partial }: {
-  readonly points: { month: string; value: number | null }[]; readonly format: (n: number) => string; readonly title: string; readonly partial: boolean;
+function HistoryColumns({ points, format, title }: {
+  readonly points: { label: string; value: number | null; partial: boolean; tip: string }[]; readonly format: (n: number) => string; readonly title: string;
 }) {
-  const known = points.filter((p) => p.value !== null);
-  const data = known.map((p, i) => ({ label: shortMonth(p.month), value: p.value ?? 0, missing: false, last: i === known.length - 1 }));
+  const data = points.filter((p) => p.value !== null).map((p, i, all) => ({ ...p, value: p.value ?? 0, last: i === all.length - 1 }));
   if (data.length < 2) return null;
-  
   return (
-    <div className="h-24 w-full max-w-[220px]" role="img" aria-label={`${title} : évolution sur ${points.length} mois`}>
+    <div className="h-24 w-full max-w-[220px]" role="img" aria-label={`${title} : évolution sur la période`}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 16, right: 0, left: 0, bottom: 0 }} barCategoryGap={3} maxBarSize={28}>
-          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} interval={0} />
+        <BarChart data={data} margin={{ top: 16, right: 0, left: 0, bottom: 0 }} barCategoryGap={data.length > 12 ? 1 : 3} maxBarSize={28}>
+          <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} />
           <YAxis hide domain={[0, "auto"]} />
-          <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [`${format(Number(v))}${item?.payload?.last && partial ? " (mois en cours)" : ""}`, title]} />
-          <Bar dataKey="value" radius={[4, 4, 0, 0]} isAnimationActive={false}>
-            {data.map((d) => <Cell key={d.label} fill={d.last ? "var(--viz-strong)" : "var(--viz-1)"} fillOpacity={d.last && partial ? 0.4 : 1} />)}
-            <LabelList dataKey="value" position="top" content={({ x, y, width, index, value }) => (index === data.length - 1 && !data[index].missing ? (
-              <text x={Number(x) + Number(width) / 2} y={Number(y) - 4} textAnchor="middle" fontSize={11} fontWeight={600} fill="hsl(var(--foreground))">{format(Number(value))}</text>
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_l, items) => items?.[0]?.payload?.tip ?? ""} formatter={(v, _n, item) => [`${format(Number(v))}${item?.payload?.partial ? " (incomplet)" : ""}`, title]} />
+          <Bar dataKey="value" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+            {data.map((d) => <Cell key={d.tip} fill={d.last ? "var(--viz-strong)" : "var(--viz-1)"} fillOpacity={d.partial ? 0.4 : 1} />)}
+            {/* Dernière valeur écrite au-dessus des colonnes, alignée à droite, sans chevaucher les barres */}
+            <LabelList dataKey="value" position="top" content={({ x, width, index, value }) => (index === data.length - 1 ? (
+              <text x={Number(x) + Number(width)} y={11} textAnchor="end" fontSize={11} fontWeight={600} fill="hsl(var(--foreground))">{format(Number(value))}</text>
             ) : null)} />
           </Bar>
         </BarChart>
@@ -234,22 +226,22 @@ function CardTitle({ title, help, sub }: { readonly title: string; readonly help
   );
 }
 
-function QueryCard({ query, results, month, scope, className }: {
-  readonly query: NsQuery; readonly results: NsResult[]; readonly month: string; readonly scope: Scope; readonly className?: string;
+function QueryCard({ query, results, period, scope, className }: {
+  readonly query: NsQuery; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope; readonly className?: string;
 }) {
-  const ind = scopedIndicator(query, results, month, scope);
+  const ind = scopedIndicator(query, results, period, scope);
   const form = formOf(query.key);
   let fresh: string[] | null = null;
   if (query.key === "shadow_risky_apps" && ind.state === "ok") {
     const before = scope.domain === "all"
-      ? monthFigure(query, results, previousMonth(month))?.top ?? null
+      ? monthFigure(query, results, previousPeriod(period))?.top ?? null
       : scope.data?.figures[scope.data.previous]?.[query.key]?.[scope.domain]?.top ?? null;
     fresh = before ? newLabels(ind.top, before) : null;
   }
   let sub: React.ReactNode = null;
-  if (ind.state === "ok" && form === "bars") sub = <>Total du mois : {formatValue(ind.value, query.display.unit)}{query.display.unit !== "bytes" && COUNT_NOUN[query.key] ? ` ${COUNT_NOUN[query.key]}` : ""}</>;
+  if (ind.state === "ok" && form === "bars") sub = <>Total de la période : {formatValue(ind.value, query.display.unit)}{query.display.unit !== "bytes" && COUNT_NOUN[query.key] ? ` ${COUNT_NOUN[query.key]}` : ""}</>;
   if (ind.state === "ok" && form === "stack" && COUNT_NOUN[query.key]) sub = <>Entre parenthèses : nombre d'{COUNT_NOUN[query.key]}</>;
-  if (fresh && fresh.length > 0) sub = <>{sub} · <span style={{ color: "var(--status-warn)" }}>{fresh.length} nouvelle{fresh.length > 1 ? "s" : ""} ce mois</span></>;
+  if (fresh && fresh.length > 0) sub = <>{sub} · <span style={{ color: "var(--status-warn)" }}>{fresh.length} nouvelle{fresh.length > 1 ? "s" : ""} sur la période</span></>;
   return (
     <Card className={className}>
       <CardContent className="p-5">
@@ -274,21 +266,21 @@ function comexFormat(def: ComexDef, unit?: string) {
   return def.kind === "value" ? (n: number) => formatValue(n, unit) : (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
 }
 
-export function SummaryTab({ byKey, results, month, scope }: { readonly byKey: Map<string, NsQuery>; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }) {
-  const partial = month === new Date().toISOString().slice(0, 7);
+export function SummaryTab({ byKey, results, period, scope }: { readonly byKey: Map<string, NsQuery>; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope }) {
+  const buckets = periodBuckets(period);
   const cards = COMEX.map((def) => {
     const query = byKey.get(def.key);
-    const ind: Indicator = query ? scopedIndicator(query, results, month, scope) : { state: "missing" };
-    const { now, prev } = query ? figures(query, results, month, scope) : { now: null, prev: null };
+    const ind: Indicator = query ? scopedIndicator(query, results, period, scope) : { state: "missing" };
+    const { now, prev } = query ? figures(query, results, period, scope) : { now: null, prev: null };
     const v = comexValue(def, now);
     const p = comexValue(def, prev);
     const format = comexFormat(def, query?.display.unit);
-    const history = query
-      ? (scope.domain === "all" ? lastMonths(month) : [previousMonth(month), month]).map((m) => ({
-        month: m,
-        value: comexValue(def, scope.domain === "all" ? monthFigure(query, results, m) : scope.data?.figures[m]?.[query.key]?.[scope.domain]),
-      }))
-      : [];
+    const history = !query ? [] : scope.domain === "all"
+      ? buckets.map((b) => ({ label: b.label, value: comexValue(def, monthFigure(query, results, b.period)), partial: b.partial, tip: periodLabel(b.period) }))
+      : [
+        { label: "préc.", value: comexValue(def, prev), partial: false, tip: "Période précédente" },
+        { label: "période", value: comexValue(def, now), partial: false, tip: periodLabel(period) },
+      ];
     let detail = "";
     if (def.kind === "share" && now) detail = `sur ${formatValue(now.value)} ${COUNT_NOUN[def.key] ?? ""} au total`;
     else if (def.kind === "abandon" && now) detail = `sur ${formatValue(now.top?.find((t) => t.label === "useralert")?.value ?? 0)} avertissements`;
@@ -298,15 +290,13 @@ export function SummaryTab({ byKey, results, month, scope }: { readonly byKey: M
   const creds = byKey.get("compromised_credentials");
   let newApps: string[] | null = null;
   if (risky) {
-    const { now, prev } = figures(risky, results, month, scope);
-    const before = scope.domain === "all" ? monthFigure(risky, results, previousMonth(month)) : prev;
-    newApps = now && before ? newLabels(now.top, before.top) : null;
+    const { now, prev } = figures(risky, results, period, scope);
+    newApps = now && prev ? newLabels(now.top, prev.top) : null;
   }
-  const points = attentionPoints(cards, { newApps, credentialsTop: creds ? figures(creds, results, month, scope).now?.top ?? null : null });
+  const points = attentionPoints(cards, { newApps, credentialsTop: creds ? figures(creds, results, period, scope).now?.top ?? null : null });
 
   return (
     <div className="space-y-4">
-      {partial && <p className="text-xs text-muted-foreground">Mois en cours : la dernière colonne, en transparence, ne porte que sur les jours déjà calculés. Les évolutions sont comparées aux mêmes jours du mois précédent.</p>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((c) => (
           <Card key={c.def.key}>
@@ -315,16 +305,16 @@ export function SummaryTab({ byKey, results, month, scope }: { readonly byKey: M
               <div className="flex items-end justify-between gap-3 mt-1">
                 <div className="space-y-1 min-w-0">
                   <p className="text-3xl font-bold">{c.shown}</p>
-                  {c.def.kind === "value" && c.query?.display.unit !== "bytes" && COUNT_NOUN[c.def.key] && <p className="text-xs text-muted-foreground">{COUNT_NOUN[c.def.key]} ce mois</p>}
+                  {c.def.kind === "value" && c.query?.display.unit !== "bytes" && COUNT_NOUN[c.def.key] && <p className="text-xs text-muted-foreground">{COUNT_NOUN[c.def.key]} sur la période</p>}
                   {c.ind.state !== "ok" && c.ind.state !== "missing" && <Unavailable ind={c.ind} />}
-                  {c.evolution && <p className="text-xs text-muted-foreground" title="Comparé aux mêmes jours du mois précédent">{c.evolution} vs mois précédent</p>}
+                  {c.evolution && <p className="text-xs text-muted-foreground" title="Comparé à la période précédente de même durée">{c.evolution} vs période précédente</p>}
                   {c.detail && <p className="text-xs text-muted-foreground">{c.detail}</p>}
                   <div className="pt-1 flex flex-wrap gap-1">
                     {c.status && <StatusPill status={c.status} />}
                     <span className="text-[11px] text-muted-foreground self-center">cible : {c.def.target}</span>
                   </div>
                 </div>
-                <MonthColumns points={c.history} format={c.format} title={c.def.title} partial={partial} />
+                <HistoryColumns points={c.history} format={c.format} title={c.def.title} />
               </div>
             </CardContent>
           </Card>
@@ -332,8 +322,8 @@ export function SummaryTab({ byKey, results, month, scope }: { readonly byKey: M
       </div>
       <Card>
         <CardContent className="p-5">
-          <CardTitle title="Points d'attention du mois" help={ATTENTION_HELP} sub="Ce qui s'écarte de la cible ou change fortement, du plus grave au plus rassurant" />
-          {points.length === 0 ? <p className="text-sm text-muted-foreground">Rien à signaler ce mois-ci.</p> : (
+          <CardTitle title="Points d'attention de la période" help={ATTENTION_HELP} sub="Ce qui s'écarte de la cible ou change fortement, du plus grave au plus rassurant" />
+          {points.length === 0 ? <p className="text-sm text-muted-foreground">Rien à signaler sur la période.</p> : (
             <ul className="divide-y divide-border">
               {points.map((pt) => (
                 <li key={pt.title} className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-3 py-2.5 text-sm">
@@ -357,12 +347,12 @@ const CAT = ["var(--viz-cat-1)", "var(--viz-cat-2)", "var(--viz-cat-3)"];
 const catColor = (label: string, i: number) => (label === OTHERS ? "var(--viz-other)" : CAT[i] ?? "var(--viz-other)");
 const pctText = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
 
-interface ThemeData { readonly q: (key: string) => NsQuery | undefined; readonly results: NsResult[]; readonly month: string; readonly scope: Scope }
+interface ThemeData { readonly q: (key: string) => NsQuery | undefined; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope }
 
-/** Chiffre du mois d'un indicateur sur le périmètre (null si absent). */
+/** Chiffre de la période d'un indicateur sur le périmètre (null si absent). */
 function nowOf(d: ThemeData, key: string): Fig | null {
   const query = d.q(key);
-  return query ? figures(query, d.results, d.month, d.scope).now : null;
+  return query ? figures(query, d.results, d.period, d.scope).now : null;
 }
 
 /** Trois premiers libellés et « Autres » : pour les anneaux. */
@@ -405,7 +395,7 @@ const noDaily = <p className="text-sm text-muted-foreground">Pas de détail jour
 function DailyArea({ points, format, title, className = "h-56" }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string; readonly className?: string }) {
   const peak = points.reduce<{ day: string; value: number } | null>((m, p) => (m === null || p.value > m.value ? p : m), null);
   return (
-    <div className={className} role="img" aria-label={`${title} : chiffre de chaque jour du mois`}>
+    <div className={className} role="img" aria-label={`${title} : chiffre de chaque jour de la période`}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={points} margin={{ top: 22, right: 8, left: 4, bottom: 0 }}>
           <defs>
@@ -582,7 +572,7 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Autres applications à risque ({grouped.length})</DialogTitle>
-            <DialogDescription>Applications pesant chacune moins de {Math.round(share * 100)} % du volume envoyé ce mois. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
+            <DialogDescription>Applications pesant chacune moins de {Math.round(share * 100)} % du volume envoyé sur la période. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
           </DialogHeader>
           <ul className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
             {grouped.map((t) => (
@@ -601,7 +591,7 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
 
 /** Tuiles : une par application, avec le nombre de comptes concernés. */
 function Tiles({ top }: { readonly top: TopEntry[] }) {
-  if (top.length === 0) return <p className="text-sm text-muted-foreground">Aucun identifiant compromis ce mois.</p>;
+  if (top.length === 0) return <p className="text-sm text-muted-foreground">Aucun identifiant compromis sur la période.</p>;
   return (
     <div className="grid grid-cols-2 gap-2">
       {top.slice(0, 6).map((t) => (
@@ -648,7 +638,7 @@ function SeriesKey({ series, days, field, noun }: { readonly series: string[]; r
           </li>
         ))}
       </ul>
-      {noun && <p className="text-[11px] text-muted-foreground">Total du mois en {noun}. Le détail de chaque jour s'affiche au survol.</p>}
+      {noun && <p className="text-[11px] text-muted-foreground">Total de la période en {noun}. Le détail de chaque jour s'affiche au survol.</p>}
     </div>
   );
 }
@@ -691,7 +681,7 @@ function RateLine({ points, reference, title }: { readonly points: { day: string
   );
 }
 
-/** Jauge en demi-cercle (0 à 100 %), avec un repère (mois précédent ou cible). */
+/** Jauge en demi-cercle (0 à 100 %), avec un repère (période précédente ou cible). */
 function Gauge({ value, marker, markerLabel }: { readonly value: number; readonly marker: number | null; readonly markerLabel: string }) {
   const r = 90, cx = 110, cy = 105;
   const pt = (p: number) => { const a = Math.PI * (1 - p / 100); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
@@ -758,7 +748,7 @@ function Waffle({ top, pattern, field }: { readonly top: TopEntry[]; readonly pa
 function SeverityStrip({ top, field }: { readonly top: TopEntry[]; readonly field?: string }) {
   const ordered = [...top].sort((a, b) => severityRank(a.label) - severityRank(b.label));
   const total = ordered.reduce((s, t) => s + t.value, 0);
-  if (total === 0) return <p className="text-sm text-muted-foreground">Aucun incident ce mois.</p>;
+  if (total === 0) return <p className="text-sm text-muted-foreground">Aucun incident sur la période.</p>;
   const ramp = ["var(--viz-heat-4)", "var(--viz-heat-3)", "var(--viz-heat-2)", "var(--viz-heat-1)", "var(--viz-heat-0)"];
   return (
     <div className="space-y-4">
@@ -782,39 +772,39 @@ function SeverityStrip({ top, field }: { readonly top: TopEntry[]; readonly fiel
 function ShadowTheme(d: ThemeData) {
   const vol = d.q("shadow_risky_volume"), apps = d.q("shadow_risky_apps");
   const volNow = nowOf(d, "shadow_risky_volume");
-  const volPrev = vol ? figures(vol, d.results, d.month, d.scope).prev : null;
+  const volPrev = vol ? figures(vol, d.results, d.period, d.scope).prev : null;
   const appsNow = nowOf(d, "shadow_risky_apps");
-  const before = apps ? (d.scope.domain === "all" ? monthFigure(apps, d.results, previousMonth(d.month)) : figures(apps, d.results, d.month, d.scope).prev) : null;
+  const before = apps ? figures(apps, d.results, d.period, d.scope).prev : null;
   const fresh = appsNow && before ? newLabels(appsNow.top, before.top) ?? [] : [];
   const t = volNow && volPrev ? trend(volNow.value, volPrev.value) : null;
-  const days = vol && d.scope.domain === "all" ? dailySeries(vol, d.results, d.month).map((x) => ({ day: x.day, value: x.value })) : [];
+  const days = vol && d.scope.domain === "all" ? dailySeries(vol, d.results, d.period).map((x) => ({ day: x.day, value: x.value })) : [];
   const threats = nowOf(d, "threats_blocked"), creds = nowOf(d, "compromised_credentials"), uba = nowOf(d, "uba_alerts");
   return (
     <>
       <StatBand items={[
-        { label: "Volume vers des applications à risque", value: volNow ? formatValue(volNow.value, vol?.display.unit) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`, help: COMEX_HELP.shadow_risky_volume },
+        { label: "Volume vers des applications à risque", value: volNow ? formatValue(volNow.value, vol?.display.unit) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs période précédente`, help: COMEX_HELP.shadow_risky_volume },
         { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(appsNow.top.length) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
-        { label: "Nouvelles ce mois", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas le mois précédent : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
+        { label: "Nouvelles sur la période", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas sur la période précédente : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
           {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[220px] sm:h-[250px]" /> : noDaily}
         </Panel>
-        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
-          {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
+        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu sur la période par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
+          {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée sur la période.</p>}
         </Panel>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Panel title="Menaces bloquées" help={QUERY_HELP.threats_blocked} sub="Nombre de menaces bloquées, par type">
-          {threats?.top?.length ? <Donut top={threats.top} field={d.q("threats_blocked")?.display.label} noun={COUNT_NOUN.threats_blocked} /> : <p className="text-sm text-muted-foreground">Aucune menace ce mois.</p>}
+          {threats?.top?.length ? <Donut top={threats.top} field={d.q("threats_blocked")?.display.label} noun={COUNT_NOUN.threats_blocked} /> : <p className="text-sm text-muted-foreground">Aucune menace sur la période.</p>}
         </Panel>
         <Panel title="Identifiants compromis" help={QUERY_HELP.compromised_credentials} sub="Nombre d'alertes par application : comptes à réinitialiser">
           <Tiles top={creds?.top ?? []} />
         </Panel>
         <Panel title="Comportements anormaux (UBA)" help={QUERY_HELP.uba_alerts} sub="Nombre d'alertes, par type de comportement">
-          {uba?.top?.length ? <RankBars top={uba.top} field={d.q("uba_alerts")?.display.label} limit={5} /> : <p className="text-sm text-muted-foreground">Aucune alerte ce mois.</p>}
+          {uba?.top?.length ? <RankBars top={uba.top} field={d.q("uba_alerts")?.display.label} limit={5} /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
         </Panel>
-        {d.q("managed_apps_share") && <QueryCard query={d.q("managed_apps_share")!} results={d.results} month={d.month} scope={d.scope} />}
+        {d.q("managed_apps_share") && <QueryCard query={d.q("managed_apps_share")!} results={d.results} period={d.period} scope={d.scope} />}
       </div>
     </>
   );
@@ -823,17 +813,17 @@ function ShadowTheme(d: ThemeData) {
 function DlpTheme(d: ThemeData) {
   const alerts = d.q("dlp_alerts");
   const now = nowOf(d, "dlp_alerts");
-  const prev = alerts ? figures(alerts, d.results, d.month, d.scope).prev : null;
+  const prev = alerts ? figures(alerts, d.results, d.period, d.scope).prev : null;
   const sev = nowOf(d, "dlp_incident_severity");
   const blocked = now ? share(now.top, /^block/i) : null;
   const grave = sev?.top ? sev.top.filter((t) => severityRank(t.label) <= 1).reduce((s, t) => s + t.value, 0) : null;
   const t = now && prev ? trend(now.value, prev.value) : null;
-  const breakdown = alerts && d.scope.domain === "all" ? dailyBreakdown(alerts, d.results, d.month, 3) : null;
+  const breakdown = alerts && d.scope.domain === "all" ? dailyBreakdown(alerts, d.results, d.period, 3) : null;
   const byApp = nowOf(d, "dlp_by_app");
   return (
     <>
       <StatBand items={[
-        { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: `alertes ce mois${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`}`, help: QUERY_HELP.dlp_alerts },
+        { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: `alertes sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: QUERY_HELP.dlp_alerts },
         { label: "Part bloquée", value: blocked === null ? "—" : `${blocked} %`, sub: "envois arrêtés par Netskope", help: "Part des alertes DLP dont l'envoi a été bloqué. Le reste a seulement été signalé ou a fait l'objet d'un avertissement." },
         { label: "Incidents graves", value: grave === null ? "—" : formatValue(grave), sub: "incidents de sévérité haute ou critique", help: QUERY_HELP.dlp_incident_severity },
       ]} />
@@ -844,7 +834,7 @@ function DlpTheme(d: ThemeData) {
             : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} noun={COUNT_NOUN.dlp_alerts} /> : noDaily}
         </Panel>
         <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={QUERY_HELP.dlp_by_app} sub="Nombre d'alertes DLP par application">
-          {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucune alerte ce mois.</p>}
+          {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
         </Panel>
       </div>
       <Panel title="Incidents DLP par sévérité" help={QUERY_HELP.dlp_incident_severity} sub="Nombre d'incidents, du plus grave (foncé) au moins grave (clair)">
@@ -857,28 +847,28 @@ function DlpTheme(d: ThemeData) {
 function GenaiTheme(d: ThemeData) {
   const users = d.q("genai_users");
   const now = nowOf(d, "genai_users");
-  const prev = users ? figures(users, d.results, d.month, d.scope).prev : null;
+  const prev = users ? figures(users, d.results, d.period, d.scope).prev : null;
   const sensitive = nowOf(d, "genai_dlp");
   const t = now && prev ? trend(now.value, prev.value) : null;
-  const breakdown = users && d.scope.domain === "all" ? dailyBreakdown(users, d.results, d.month, 3) : null;
+  const breakdown = users && d.scope.domain === "all" ? dailyBreakdown(users, d.results, d.period, 3) : null;
   return (
     <>
       <StatBand items={[
-        { label: "Actions dans des outils d'IA", value: now ? formatValue(now.value) : "—", sub: `actions ce mois${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs mêmes jours du mois précédent`}`, help: `${QUERY_HELP.genai_users} ${ACTION_NOTE}` },
-        { label: "Outils utilisés", value: now?.top ? formatValue(now.top.length) : "—", sub: now?.top?.[0] ? `le plus utilisé : ${now.top[0].label}` : undefined, help: "Nombre d'outils d'IA générative différents utilisés ce mois." },
+        { label: "Actions dans des outils d'IA", value: now ? formatValue(now.value) : "—", sub: `actions sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: `${QUERY_HELP.genai_users} ${ACTION_NOTE}` },
+        { label: "Outils utilisés", value: now?.top ? formatValue(now.top.length) : "—", sub: now?.top?.[0] ? `le plus utilisé : ${now.top[0].label}` : undefined, help: "Nombre d'outils d'IA générative différents utilisés sur la période." },
         { label: "Envois de données sensibles", value: sensitive ? formatValue(sensitive.value) : "—", sub: "alertes DLP vers des outils d'IA", help: QUERY_HELP.genai_dlp },
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
-        <Panel className="lg:col-span-3" title="Actions par jour dans les principaux outils" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="Nombre d'actions par jour : les trois outils les plus utilisés du mois, les autres regroupés">
+        <Panel className="lg:col-span-3" title="Actions par jour dans les principaux outils" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="Nombre d'actions par jour : les trois outils les plus utilisés de la pois, les autres regroupés">
           {breakdown && breakdown.days.length > 1 ? <DailyLines series={breakdown.series} days={breakdown.days} field={users?.display.label} title="Actions IA" noun="actions" /> : noDaily}
         </Panel>
-        <Panel className="lg:col-span-2" title="Part de chaque outil" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="En nombre d'actions sur le mois">
-          {now?.top?.length ? <Donut top={now.top} field={users?.display.label} noun={COUNT_NOUN.genai_users} /> : <p className="text-sm text-muted-foreground">Aucune activité ce mois.</p>}
+        <Panel className="lg:col-span-2" title="Part de chaque outil" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="En nombre d'actions sur la période">
+          {now?.top?.length ? <Donut top={now.top} field={users?.display.label} noun={COUNT_NOUN.genai_users} /> : <p className="text-sm text-muted-foreground">Aucune activité sur la période.</p>}
         </Panel>
       </div>
       <Panel title="Données sensibles envoyées vers l'IA, par outil" help={QUERY_HELP.genai_dlp}
         sub={sensitive && sensitive.value > 0 ? <span style={{ color: "var(--status-warn)" }}>Chaque envoi est une donnée de l'entreprise potentiellement réutilisée par un service externe.</span> : undefined}>
-        {sensitive?.top?.length ? <RankBars top={sensitive.top} field={d.q("genai_dlp")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucun envoi détecté ce mois.</p>}
+        {sensitive?.top?.length ? <RankBars top={sensitive.top} field={d.q("genai_dlp")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucun envoi détecté sur la période.</p>}
       </Panel>
     </>
   );
@@ -886,30 +876,30 @@ function GenaiTheme(d: ThemeData) {
 
 function CoachingTheme(d: ThemeData) {
   const q = d.q("coaching_decisions");
-  const fig = q ? figures(q, d.results, d.month, d.scope) : { now: null, prev: null };
+  const fig = q ? figures(q, d.results, d.period, d.scope) : { now: null, prev: null };
   const rate = abandonRate(fig.now?.top ?? null);
   const prevRate = abandonRate(fig.prev?.top ?? null);
   const get = (l: string) => fig.now?.top?.find((t) => t.label.toLowerCase() === l)?.value ?? 0;
   const days = q && d.scope.domain === "all"
-    ? dailySeries(q, d.results, d.month).flatMap((x) => { const v = abandonRate(x.top); return v === null ? [] : [{ day: x.day, value: v }]; })
+    ? dailySeries(q, d.results, d.period).flatMap((x) => { const v = abandonRate(x.top); return v === null ? [] : [{ day: x.day, value: v }]; })
     : [];
   return (
     <>
       <StatBand items={[
-        { label: "Taux d'abandon", value: rate === null ? "—" : pctText(rate), sub: prevRate === null ? undefined : `mois précédent : ${pctText(prevRate)}`, help: COMEX_HELP.coaching_decisions },
+        { label: "Taux d'abandon", value: rate === null ? "—" : pctText(rate), sub: prevRate === null ? undefined : `période précédente : ${pctText(prevRate)}`, help: COMEX_HELP.coaching_decisions },
         { label: "Avertissements affichés", value: fig.now ? formatValue(get("useralert")) : "—", sub: "messages d'avertissement vus par les utilisateurs", help: QUERY_HELP.coaching_decisions },
         { label: "Contournements", value: fig.now ? formatValue(get("bypass")) : "—", sub: "avertissements passés outre avec une justification", help: "Avertissements après lesquels l'utilisateur a poursuivi en donnant une justification. Un nombre élevé peut signaler une règle mal comprise ou trop contraignante." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Efficacité des avertissements" help={COMEX_HELP.coaching_decisions} sub="Part des avertissements après lesquels l'utilisateur renonce">
-          {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement ce mois.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de mois précédent" : `repère : mois précédent (${pctText(prevRate)})`} />}
+          {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de période précédente" : `repère : période précédente (${pctText(prevRate)})`} />}
         </Panel>
         <Panel title="Ce que font les utilisateurs avertis" help={QUERY_HELP.coaching_decisions} sub="Nombre d'avertissements, puis ce qui a suivi">
-          {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement ce mois.</p>}
+          {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p>}
         </Panel>
       </div>
-      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux du mois précédent" : undefined}>
-        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "mois précédent" }} title="Taux d'abandon" /> : noDaily}
+      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux de la période précédente" : undefined}>
+        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" /> : noDaily}
       </Panel>
     </>
   );
@@ -923,7 +913,7 @@ function HygieneTheme(d: ThemeData) {
   const devices = nowOf(d, "unmanaged_devices");
   const managedPct = devices ? share(devices.top, STACKS.unmanaged_devices) : null;
   const days = q && d.scope.domain === "all"
-    ? dailySeries(q, d.results, d.month).flatMap((x) => { const v = share(x.top, STACKS.clients_status); return v === null ? [] : [{ day: x.day, value: v }]; })
+    ? dailySeries(q, d.results, d.period).flatMap((x) => { const v = share(x.top, STACKS.clients_status); return v === null ? [] : [{ day: x.day, value: v }]; })
     : [];
   return (
     <>
@@ -934,7 +924,7 @@ function HygieneTheme(d: ThemeData) {
       ]} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Couverture des postes" help={COMEX_HELP.clients_status} sub="Le trait marque la cible de 98 %">
-          {protectedPct === null ? <p className="text-sm text-muted-foreground">Pas de données ce mois (droit Client Status à vérifier).</p> : (
+          {protectedPct === null ? <p className="text-sm text-muted-foreground">Pas de données sur la période (droit Client Status à vérifier).</p> : (
             <div className="space-y-3">
               <TargetRing value={protectedPct} target={98} />
               {now?.top && <Legend items={[...now.top].sort((a, b) => b.value - a.value)} field={q?.display.label} />}
@@ -942,8 +932,8 @@ function HygieneTheme(d: ThemeData) {
             </div>
           )}
         </Panel>
-        <Panel title="Appareils utilisés" help={QUERY_HELP.unmanaged_devices} sub="Une case = 1 % des actions cloud du mois">
-          {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données ce mois.</p>}
+        <Panel title="Appareils utilisés" help={QUERY_HELP.unmanaged_devices} sub="Une case = 1 % des actions cloud de la période">
+          {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données sur la période.</p>}
         </Panel>
         <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible">
           {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily}
@@ -957,8 +947,8 @@ const THEME_VIEWS: Record<NsAxis, (d: ThemeData) => JSX.Element> = {
   surface: ShadowTheme, dlp: DlpTheme, genai: GenaiTheme, coaching: CoachingTheme, hygiene: HygieneTheme,
 };
 
-export function ThemeTab({ axis, question, queries, results, month, scope }: {
-  readonly axis: NsAxis; readonly question: string; readonly queries: NsQuery[]; readonly results: NsResult[]; readonly month: string; readonly scope: Scope;
+export function ThemeTab({ axis, question, queries, results, period, scope }: {
+  readonly axis: NsAxis; readonly question: string; readonly queries: NsQuery[]; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope;
 }) {
   const own = queries.filter((q) => q.axis === axis);
   if (own.length === 0) return <p className="text-sm text-muted-foreground">Aucun indicateur actif pour ce thème.</p>;
@@ -966,7 +956,7 @@ export function ThemeTab({ axis, question, queries, results, month, scope }: {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{question}</p>
-      <View q={(k) => own.find((x) => x.key === k)} results={results} month={month} scope={scope} />
+      <View q={(k) => own.find((x) => x.key === k)} results={results} period={period} scope={scope} />
     </div>
   );
 }
