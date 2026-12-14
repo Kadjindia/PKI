@@ -56,7 +56,7 @@ ancienne.
   total du mois de chaque série est écrit sous les courbes.
 - Netskope, onglet Shadow IT : « Volume envoyé jour par jour » et « Où partent les données »
   sont côte à côte, à la même hauteur. Chaque pavé affiche le nom de l'application et le volume
-  reçu (nom sur plusieurs lignes si besoin). Les applications de moins de 3 % du volume (6 %
+  reçu (nom sur plusieurs lignes si besoin). Les applications de moins de 4 % du volume (6 %
   sur téléphone) sont regroupées dans un pavé
   « Autres » ; un clic sur ce pavé ouvre une fenêtre avec leur détail (nom, volume, part).
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de

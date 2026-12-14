@@ -561,7 +561,7 @@ function TreemapCellBody({ x = 0, y = 0, width = 0, height = 0, index = 0, name 
 function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string> }) {
   // Sur téléphone, les pavés sont plus étroits : on regroupe davantage pour garder des noms lisibles.
   const narrow = useIsMobile();
-  const share = narrow ? 0.06 : 0.03;
+  const share = narrow ? 0.06 : 0.04;
   const { tiles, grouped } = narrow ? treemapItems(top, share, 6) : treemapItems(top, share, 10);
   const [open, setOpen] = useState(false);
   const total = top.reduce((s, t) => s + t.value, 0) || 1;
@@ -571,7 +571,7 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
     : { name: t.label, size: t.value, fresh: fresh.has(t.label), other: false });
   return (
     <div>
-      <div className="h-[340px] sm:h-[360px]" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
+      <div className="h-[280px] sm:h-[250px]" role="img" aria-label="Applications à risque, taille selon le volume envoyé">
         <ResponsiveContainer width="100%" height="100%">
           <Treemap data={data} dataKey="size" nameKey="name" isAnimationActive={false} content={<TreemapCell unit={unit} onOpenOthers={() => setOpen(true)} />}>
             <RechartsTooltip {...TOOLTIP_STYLE} formatter={(v, _n, item) => [formatValue(Number(v), unit), `${item?.payload?.name ?? ""}${item?.payload?.fresh ? " (nouvelle)" : ""}`]} />
@@ -798,7 +798,7 @@ function ShadowTheme(d: ThemeData) {
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
-          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[300px] sm:h-[360px]" /> : noDaily}
+          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[220px] sm:h-[250px]" /> : noDaily}
         </Panel>
         <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu ce mois par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
           {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée ce mois.</p>}
