@@ -41,8 +41,9 @@ const PARAM_NAMES = ["query", "fields", "groupbys", "orderby", "limit", "offset"
 const MAX_ROWS = 200;
 const DAY = 86_400_000;
 // Budget du calcul planifié : un appel lancé juste avant la limite (30 s au plus, sans nouvelle
-// tentative) reste sous le temps maximal d'une fonction.
-const CRON_BUDGET_MS = 60_000;
+// tentative) doit finir avant la minute que le Supabase auto-hébergé accorde à une fonction
+// (au-delà : « WorkerRequestCancelled »). Ce qui reste est repris au passage suivant.
+const CRON_BUDGET_MS = 20_000;
 // Jours recalculés s'ils manquent : 60, pour que la vue de 30 jours ait sa période précédente
 const BACKFILL_DAYS = 60;
 const KEEP_DAYS = 400;

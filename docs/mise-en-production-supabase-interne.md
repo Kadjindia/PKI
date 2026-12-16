@@ -242,5 +242,8 @@ Advanced Analytics à l'octet près.
    ce que les 60 derniers jours soient remplis. Contrôle :
    `SELECT period_start, count(*) FROM public.netskope_results GROUP BY 1 ORDER BY 1 DESC;`
    (une ligne par requête du catalogue et par jour).
+   Un statut 500 « WorkerRequestCancelled » dans `net._http_response` signale un passage coupé
+   au bout d'une minute (version antérieure au budget de 20 s) : les journées déjà calculées
+   sont gardées, il suffit de relancer.
 4. **Contrôle (RSSI)** : onglet Netskope avec `?diag=1`, **Essayer** une requête sur 24 heures
    et comparer avec Advanced Analytics sur les mêmes heures (fuseau UTC).
