@@ -300,7 +300,7 @@ export const ACTION_NOTE = "Une action est une opération enregistrée par Netsk
 export const COMEX = [
   { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^1$/, target: "> 98 %", goodWhenUp: true },
   { key: "shadow_risky_volume", title: "Shadow IT à risque", hint: "Volume envoyé vers des applications à confiance faible", kind: "value" as const, target: "En baisse", goodWhenUp: false },
-  { key: "managed_apps_share", title: "Applications gérées", hint: "Part de l'activité cloud vers des applications gérées", kind: "share" as const, pattern: /^(true|yes|1|managed)$/i, target: "En hausse", goodWhenUp: true },
+  { key: "managed_apps_share", title: "Applications gérées", hint: "Part de l'activité cloud via les instances de l'entreprise", kind: "share" as const, pattern: /^(true|yes|1|managed)$/i, target: "En hausse", goodWhenUp: true },
   { key: "compromised_credentials", title: "Identifiants compromis", hint: "Comptes dont les identifiants ont fuité (mot de passe à réinitialiser)", kind: "value" as const, target: "0 non traité", goodWhenUp: false },
   { key: "threats_blocked", title: "Menaces arrêtées", hint: "Malwares, sites malveillants et intrusions bloqués", kind: "value" as const, target: "Suivi", goodWhenUp: null },
   { key: "coaching_decisions", title: "Abandon après avertissement", hint: "Part des avertissements après lesquels l'utilisateur renonce", kind: "abandon" as const, target: "En hausse", goodWhenUp: true },
@@ -497,7 +497,7 @@ export function attentionPoints(cards: { def: ComexDef; shown: string; status: S
 export const COMEX_HELP: Record<string, string> = {
   clients_status: "Part des postes dont le client Netskope est actif, d'après l'état des clients remonté par Netskope (dernier jour de la période). Un poste sans client actif échappe au filtrage web et cloud. Cible : plus de 98 %.",
   shadow_risky_volume: "Volume de données envoyé vers des applications cloud que Netskope note « faible » ou « bas » en confiance (indice CCI inférieur à 50). Ces services n'offrent pas de garanties suffisantes sur les données confiées : à faire baisser.",
-  managed_apps_share: "Part de l'activité cloud qui passe par des applications validées et administrées par l'entreprise. Plus elle est haute, moins les données partent vers des outils non maîtrisés.",
+  managed_apps_share: "Part de l'activité cloud qui passe par les instances de l'entreprise (par exemple le tenant Microsoft 365 de l'entreprise plutôt qu'un compte personnel). À ne pas confondre avec les applications approuvées du catalogue Netskope. Plus elle est haute, moins les données partent vers des comptes non maîtrisés.",
   compromised_credentials: "Comptes de l'entreprise dont l'identifiant et le mot de passe ont été vus dans une fuite publique (alertes « identifiant compromis » de Netskope). Chaque cas demande une réinitialisation du mot de passe. Cible : aucun non traité.",
   threats_blocked: "Malwares, sites malveillants et tentatives d'intrusion bloqués par Netskope sur la période. C'est un indicateur de suivi : il montre ce que la protection a évité, pas un niveau de risque.",
   coaching_decisions: "Part des messages d'avertissement Netskope après lesquels l'utilisateur renonce à son action. Calcul : 1 − (a poursuivi + a contourné) ÷ avertis. Plus elle est haute, plus les messages changent les comportements.",
@@ -508,7 +508,7 @@ export const QUERY_HELP: Record<string, string> = {
   shadow_risky_apps: "Applications à confiance faible ou basse qui reçoivent le plus de données sur la période. Une application qui apparaît pour la première fois mérite une décision : bloquer, encadrer ou proposer une alternative validée.",
   threats_blocked: "Menaces arrêtées par Netskope, par type : sites malveillants, malwares, tentatives d'intrusion. Une hausse forte peut signaler une campagne en cours.",
   compromised_credentials: "Identifiants de l'entreprise retrouvés dans des fuites publiques, par application concernée. Chaque compte doit voir son mot de passe réinitialisé, et l'authentification forte vérifiée.",
-  managed_apps_share: "Répartition de l'activité cloud entre applications gérées par l'entreprise et applications non gérées. L'objectif est de faire grandir la part gérée.",
+  managed_apps_share: "Répartition de l'activité cloud entre les instances de l'entreprise (tenant d'entreprise) et les autres comptes, personnels ou d'autres organisations. À ne pas confondre avec les applications approuvées du catalogue Netskope. L'objectif est de faire grandir la part gérée.",
   uba_alerts: "Comportements inhabituels détectés par l'analyse comportementale de Netskope (UBA) : téléchargements massifs, connexions depuis des lieux inhabituels, etc. Chaque alerte est à qualifier par l'équipe sécurité.",
   dlp_alerts: "Alertes de prévention des fuites de données (DLP) chaque jour, et leur répartition par action : bloqué, alerte seule, avertissement. Une hausse des alertes non bloquées peut justifier de durcir une règle.",
   dlp_by_app: "Applications par lesquelles des données sensibles ont tenté de sortir (messagerie, stockage, transfert de fichiers). Elle montre les canaux à encadrer en priorité.",
