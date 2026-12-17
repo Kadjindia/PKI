@@ -222,6 +222,7 @@ export function abandonRate(top: TopEntry[] | null): number | null {
 }
 
 const LABELS: Record<string, Record<string, string>> = {
+  app: { "": "Application non identifiée" },
   ccl: { poor: "Faible", low: "Bas", medium: "Moyen", high: "Élevé", excellent: "Excellent", unknown: "Inconnu", "": "Non évalué" },
   user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
