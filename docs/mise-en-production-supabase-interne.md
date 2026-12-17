@@ -242,5 +242,27 @@ Advanced Analytics à l'octet près.
    ce que les 60 derniers jours soient remplis. Contrôle :
    `SELECT period_start, count(*) FROM public.netskope_results GROUP BY 1 ORDER BY 1 DESC;`
    (une ligne par requête du catalogue et par jour).
+   Un statut 500 « WorkerRequestCancelled » dans `net._http_response` signale un passage coupé
+   au bout d'une minute (version antérieure au budget de 20 s) : les journées déjà calculées
+   sont gardées, il suffit de relancer.
 4. **Contrôle (RSSI)** : onglet Netskope avec `?diag=1`, **Essayer** une requête sur 24 heures
    et comparer avec Advanced Analytics sur les mêmes heures (fuseau UTC).
+
+### Netskope : classements complets (décembre 2026)
+
+Netskope ne trie pas les lignes qu'il renvoie : avec une limite de 200, le classement des
+applications à risque prenait 200 applications au hasard (Yahoo Mail, la plus forte, manquait)
+et la carte affichait « 200 ». La fonction demande désormais toutes les lignes d'un classement,
+les trie, garde les 200 plus fortes (le reste dans « Autres ») et enregistre la liste complète
+des noms : le nombre d'applications est exact, sur un jour comme sur une période.
+
+1. **Ticket DSI** : remplacer le dossier `netskope-proxy` (il porte aussi le budget de 20 s),
+   puis `docker compose up -d --force-recreate functions`. Aucune nouvelle variable.
+2. **Site (RSSI puis DSI)** : nouvelle image.
+3. **Après le déploiement (RSSI, Studio)** : recalculer les classements longs.
+   `DELETE FROM public.netskope_results WHERE query_key IN ('shadow_risky_apps',
+   'compromised_credentials', 'dlp_by_app', 'genai_users', 'genai_dlp', 'uba_alerts');`
+   puis `SELECT public.call_netskope();` toutes les 2 minutes jusqu'à ce que les 60 jours
+   soient revenus.
+4. **Contrôle** : onglet Shadow IT sur un jour ; le nombre d'applications et les premiers pavés
+   correspondent à Advanced Analytics (Page Events, CCL poor/low, dimension Application).

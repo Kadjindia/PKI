@@ -11,7 +11,8 @@ export interface NsResult {
   period_start: string;
   status: "done" | "error";
   http_status: number | null;
-  result: { rows: Record<string, unknown>[]; total: number } | null;
+  /** labels : tous les libellés du jour pour un classement (le détail est limité aux plus forts). */
+  result: { rows: Record<string, unknown>[]; total: number; labels?: string[] } | null;
   error: string | null;
 }
 
@@ -126,7 +127,7 @@ export function dataCoverage(results: NsResult[]): { oldest: string; newest: str
 }
 
 /** Valeur (et classement) d'une requête sur une période (ou un mois AAAA-MM). */
-export function monthFigure(q: NsQuery, results: NsResult[], period: NsPeriod | string): { value: number; top: TopEntry[] | null } | null {
+export function monthFigure(q: NsQuery, results: NsResult[], period: NsPeriod | string): { value: number; top: TopEntry[] | null; names?: string[] } | null {
   const p = toPeriod(period);
   const rows = results
     .filter((r) => r.query_key === q.key && r.status === "done" && r.result && inPeriod(r.period_start.slice(0, 10), p))
@@ -151,7 +152,10 @@ export function monthFigure(q: NsQuery, results: NsResult[], period: NsPeriod | 
     }
   }
   const top = [...byLabel.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
-  return { value: top.reduce((s, t) => s + t.value, 0), top };
+  // Éléments distincts de la période : liste complète de chaque jour, sinon les lignes gardées
+  const names = new Set(top.map((t) => t.label).filter((l) => l !== OTHERS && l !== "" && l !== "—"));
+  for (const r of used) for (const l of r.result!.labels ?? []) if (l !== OTHERS) names.add(l);
+  return { value: top.reduce((s, t) => s + t.value, 0), top, names: [...names] };
 }
 export const periodFigure = monthFigure;
 
@@ -234,11 +238,16 @@ export function displayLabel(field: string | undefined, value: string): string {
 }
 
 /** Libellés apparus sur la période (absents de la période précédente) ; null sans période précédente. */
-export function newLabels(current: TopEntry[] | null, previous: TopEntry[] | null): string[] | null {
+export function newLabels(current: TopEntry[] | string[] | null, previous: TopEntry[] | string[] | null): string[] | null {
   if (!current || !previous) return null;
-  const before = new Set(previous.map((t) => t.label));
-  return current.filter((t) => !before.has(t.label)).map((t) => t.label);
+  const name = (t: TopEntry | string) => (typeof t === "string" ? t : t.label);
+  const before = new Set(previous.map(name));
+  return current.map(name).filter((l) => l !== OTHERS && !before.has(l));
 }
+
+/** Noms distincts d'une figure : liste complète si connue, sinon le classement. */
+export const namesOf = (f: { top: TopEntry[] | null; names?: string[] } | null | undefined): string[] | null =>
+  f ? f.names ?? f.top?.map((t) => t.label).filter((l) => l !== OTHERS) ?? null : null;
 
 /** Évolution en % par rapport à la période précédente (null si non calculable). */
 export function trend(value: number, previous: number | null): number | null {
@@ -549,15 +558,17 @@ export function dailyBreakdown(q: NsQuery, results: NsResult[], period: NsPeriod
  * Pavés du treemap : les applications sous `minShare` du total, ou au-delà des `max`
  * premières, sont regroupées dans un pavé « Autres » pour que chaque pavé reste lisible.
  */
-export function treemapItems(top: TopEntry[], minShare = 0.02, max = 12): { tiles: TopEntry[]; grouped: TopEntry[] } {
-  const sorted = [...top].filter((t) => t.value > 0).sort((a, b) => b.value - a.value);
-  const total = sorted.reduce((s, t) => s + t.value, 0);
+export function treemapItems(top: TopEntry[], minShare = 0.02, max = 12): { tiles: TopEntry[]; grouped: TopEntry[]; rest: number } {
+  // « Autres » déjà présent : reste non détaillé enregistré par le calcul (au-delà des plus fortes)
+  const rest = top.filter((t) => t.label === OTHERS).reduce((s, t) => s + t.value, 0);
+  const sorted = top.filter((t) => t.value > 0 && t.label !== OTHERS).sort((a, b) => b.value - a.value);
+  const total = sorted.reduce((s, t) => s + t.value, 0) + rest;
   const tiles: TopEntry[] = [];
   const grouped: TopEntry[] = [];
   for (const t of sorted) (tiles.length < max && t.value >= total * minShare ? tiles : grouped).push(t);
-  if (grouped.length === 1 && tiles.length < max) return { tiles: [...tiles, grouped[0]], grouped: [] };
-  if (grouped.length > 0) tiles.push({ label: OTHERS, value: grouped.reduce((s, t) => s + t.value, 0) });
-  return { tiles, grouped };
+  if (grouped.length === 1 && rest === 0 && tiles.length < max) return { tiles: [...tiles, grouped[0]], grouped: [], rest };
+  if (grouped.length > 0 || rest > 0) tiles.push({ label: OTHERS, value: grouped.reduce((s, t) => s + t.value, 0) + rest });
+  return { tiles, grouped, rest };
 }
 
 /** Répartition sur 100 cases (plus forts restes) : la somme fait toujours 100. */

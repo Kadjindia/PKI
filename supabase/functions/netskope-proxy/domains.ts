@@ -134,3 +134,28 @@ export function withPeriod(endpoint: string, query: unknown, from: Date, to: Dat
   if (!q) return clause;
   return /\bor\b/i.test(q) ? `(${q}) and ${clause}` : `${q} and ${clause}`;
 }
+
+/** Libellé de la ligne qui regroupe le reste d'un classement (même valeur que OTHERS à l'écran). */
+export const REST_LABEL = "Autres";
+/** Lignes gardées par jour pour un classement ; le reste est regroupé en une ligne. */
+export const KEEP_TOP_ROWS = 200;
+
+/**
+ * Classement d'une journée : toutes les lignes reçues sont triées par valeur décroissante, les
+ * `keep` premières sont gardées et le reste est additionné dans une ligne « Autres », pour que le
+ * total reste exact. `labels` liste tous les libellés non vides (nombre exact d'éléments distincts).
+ */
+export function compactTop(rows: Row[], display: Display, keep = KEEP_TOP_ROWS): { rows: Row[]; total: number; labels: string[] } {
+  const labelOf = (row: Row): string => {
+    const id = row._id && typeof row._id === "object" && !Array.isArray(row._id) ? (row._id as Row) : row;
+    const v = display.label ? id[display.label] ?? row[display.label] : undefined;
+    return v === undefined || v === null ? "" : String(v);
+  };
+  const valueOf = (row: Row): number => (display.value && display.value in row ? (num(row[display.value]) ?? 0) : firstNumber(row));
+  const sorted = [...rows].sort((a, b) => valueOf(b) - valueOf(a));
+  const labels = [...new Set(sorted.map(labelOf).filter((l) => l !== "" && l !== REST_LABEL))];
+  if (sorted.length <= keep || !display.label) return { rows: sorted, total: labels.length, labels };
+  const rest = sorted.slice(keep).reduce((s, r) => s + valueOf(r), 0);
+  const restRow: Row = { _id: { [display.label]: REST_LABEL }, [display.value ?? "total"]: rest };
+  return { rows: [...sorted.slice(0, keep), restRow], total: labels.length, labels };
+}

@@ -17,7 +17,7 @@
 // SHA-256 de l'e-mail, table rh_domaines) et n'enregistre que les totaux par domaine.
 // Aucune adresse ni aucun nom n'est écrit en base ou dans les journaux.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { averageMatchRate, rollupMonth, splitByDomain, userOf, withPeriod, type DayResult, type Display, type Row } from "./domains.ts";
+import { averageMatchRate, rollupMonth, splitByDomain, userOf, withPeriod, compactTop, type DayResult, type Display, type Row } from "./domains.ts";
 
 // Adresse du tenant acceptée avec ou sans https:// et / final
 const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT")?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
@@ -39,10 +39,13 @@ const json = (body: unknown, status = 200) =>
 const ENDPOINT_RE = /^(events\/datasearch\/(application|page|alert|incident|network|clientstatus)|infrastructure\/publishers|steering\/apps\/private)$/;
 const PARAM_NAMES = ["query", "fields", "groupbys", "orderby", "limit", "offset"];
 const MAX_ROWS = 200;
+// Lignes demandées pour un classement, avant tri et regroupement du reste
+const TOP_FETCH_ROWS = 10_000;
 const DAY = 86_400_000;
 // Budget du calcul planifié : un appel lancé juste avant la limite (30 s au plus, sans nouvelle
-// tentative) reste sous le temps maximal d'une fonction.
-const CRON_BUDGET_MS = 60_000;
+// tentative) doit finir avant la minute que le Supabase auto-hébergé accorde à une fonction
+// (au-delà : « WorkerRequestCancelled »). Ce qui reste est repris au passage suivant.
+const CRON_BUDGET_MS = 20_000;
 // Jours recalculés s'ils manquent : 60, pour que la vue de 30 jours ait sa période précédente
 const BACKFILL_DAYS = 60;
 const KEEP_DAYS = 400;
@@ -52,7 +55,7 @@ const SPLIT_LIMIT = 10_000;
 const SPLIT_MAX_PAGES = 5;
 const RH_MAX_ROWS = 20_000;
 
-interface Query { key: string; endpoint: string; params: Record<string, unknown>; period: "day" | "month"; enabled: boolean; split_domain?: boolean }
+interface Query { key: string; endpoint: string; params: Record<string, unknown>; period: "day" | "month"; enabled: boolean; split_domain?: boolean; display?: Display }
 interface Call { status: number; rows: Record<string, unknown>[]; total: number; error: string | null }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +250,7 @@ async function tryQuery(admin: Admin, body: Record<string, unknown>) {
 async function cron(admin: Admin) {
   const started = Date.now();
   const now = new Date();
-  const { data: queries, error } = await admin.from("netskope_queries").select("key, endpoint, params, period, enabled, split_domain").eq("enabled", true);
+  const { data: queries, error } = await admin.from("netskope_queries").select("key, endpoint, params, period, enabled, split_domain, display").eq("enabled", true);
   if (error) return json({ error: error.message }, 500);
 
   const oldest = isoDay(new Date(startOfDay(now).getTime() - 62 * DAY));
@@ -278,7 +281,12 @@ async function cron(admin: Admin) {
     if (Date.now() - started > CRON_BUDGET_MS) break;
     const [from, to] = bounds(q.period, start);
     // Sans nouvelle tentative : une période en erreur est reprise au passage suivant
-    const c = await callNetskope(q.endpoint, q.params, from, to, false);
+    // Classement : toutes les lignes sont demandées puis triées ici (Netskope ne trie pas), pour
+    // garder les plus fortes et le nombre exact d'éléments distincts
+    const isTop = q.display?.shape === "top" && isDatasearch(q.endpoint);
+    const c = isTop
+      ? await callNetskope(q.endpoint, { ...q.params, limit: TOP_FETCH_ROWS }, from, to, false, TOP_FETCH_ROWS)
+      : await callNetskope(q.endpoint, q.params, from, to, false);
     let ok = c.status >= 200 && c.status < 300;
     let status = c.status;
     let err = c.error;
@@ -302,7 +310,7 @@ async function cron(admin: Admin) {
       period_start: start,
       status: ok ? "done" : "error",
       http_status: status,
-      result: ok ? { rows: c.rows, total: c.total } : null,
+      result: ok ? (isTop ? compactTop(c.rows, q.display ?? {}) : { rows: c.rows, total: c.total }) : null,
       by_domain: ok ? byDomain : null,
       match_rate: ok ? matchRate : null,
       error: err,
