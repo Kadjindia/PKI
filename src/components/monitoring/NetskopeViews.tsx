@@ -811,8 +811,8 @@ function SeverityStrip({ top, field }: { readonly top: TopEntry[]; readonly fiel
       <div className="flex h-8 w-full gap-0.5 overflow-hidden rounded-md">
         {ordered.map((t, i) => <div key={t.label} title={`${displayLabel(field, t.label)} : ${formatValue(t.value)}`} style={{ width: `${(t.value / total) * 100}%`, background: ramp[Math.min(i, 4)] }} />)}
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        {ordered.slice(0, 3).map((t, i) => (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        {ordered.map((t, i) => (
           <div key={t.label} className="rounded-lg border border-border p-3">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-sm border border-border" style={{ background: ramp[Math.min(i, 4)] }} />{displayLabel(field, t.label)}</p>
             <p className="text-2xl font-bold tabular-nums">{formatValue(t.value)}</p>
