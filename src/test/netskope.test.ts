@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { treemapItems, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, dataCoverage, indicator, monthFigure, nsPeriod, periodBuckets, periodDays, periodLabel, previousPeriod, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { treemapItems, newLabels, namesOf, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, dataCoverage, indicator, monthFigure, nsPeriod, periodBuckets, periodDays, periodLabel, previousPeriod, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -126,7 +126,7 @@ describe("netskope", () => {
   });
 });
 
-import { splitByDomain, rollupMonth, withPeriod, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
+import { splitByDomain, rollupMonth, withPeriod, compactTop, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
 import { domainIndicator, domainList, domainUsers, perHundred, type DomainData } from "@/lib/netskope";
 
 describe("netskope par domaine", () => {
@@ -304,5 +304,44 @@ describe("withPeriod (période écrite dans la requête Netskope)", () => {
   it("laisse l'état des postes et les autres endpoints tels quels", () => {
     expect(withPeriod("events/datasearch/clientstatus", "", from, to)).toBeUndefined();
     expect(withPeriod("infrastructure/publishers", "x eq 1", from, to)).toBe("x eq 1");
+  });
+});
+
+describe("classement complet (compactTop, noms distincts)", () => {
+  const display = { shape: "top", label: "app", value: "octets" };
+  const rows = Array.from({ length: 250 }, (_, i) => ({ _id: { app: `App${i}` }, octets: i + 1 }));
+  it("trie par valeur, garde 200 lignes et regroupe le reste sans perdre de volume", () => {
+    const c = compactTop(rows, display);
+    expect(c.rows).toHaveLength(201);
+    expect((c.rows[0]._id as Record<string, unknown>).app).toBe("App249");
+    const restRow = c.rows[200];
+    expect((restRow._id as Record<string, unknown>).app).toBe("Autres");
+    const sum = (rs: Record<string, unknown>[]) => rs.reduce((s, r) => s + Number(r.octets), 0);
+    expect(sum(c.rows)).toBe(sum(rows));
+    expect(c.total).toBe(250);
+    expect(c.labels).toHaveLength(250);
+  });
+  it("ne compte pas un libellé vide et ne regroupe rien sous la limite", () => {
+    const c = compactTop([{ _id: { app: "" }, octets: 5 }, { _id: { app: "X" }, octets: 9 }], display);
+    expect(c.rows).toHaveLength(2);
+    expect(c.labels).toEqual(["X"]);
+  });
+  it("monthFigure réunit les noms de tous les jours, hors « Autres »", () => {
+    const q = { key: "shadow_risky_apps", axis: "surface", label: "", period: "day", enabled: true, display: { shape: "top", label: "app", value: "octets", agg: "sum" } } as NsQuery;
+    const day = (d: string, labels: string[], rs: Record<string, unknown>[]): NsResult => ({ query_key: q.key, period: "day", period_start: d, status: "done", http_status: 200, error: null, result: { rows: rs, total: labels.length, labels } });
+    const results = [
+      day("2026-12-15", ["A", "B", "C"], [{ _id: { app: "A" }, octets: 10 }, { _id: { app: "Autres" }, octets: 3 }]),
+      day("2026-12-16", ["A", "D"], [{ _id: { app: "D" }, octets: 20 }, { _id: { app: "A" }, octets: 1 }]),
+    ];
+    const f = monthFigure(q, results, { from: "2026-12-15", to: "2026-12-16" })!;
+    expect(f.value).toBe(34);
+    expect(namesOf(f)).toEqual(["D", "A", "B", "C"]);
+    expect(newLabels(namesOf(f), ["A", "B"])).toEqual(["D", "C"]);
+  });
+  it("treemapItems ajoute le reste enregistré au pavé « Autres »", () => {
+    const { tiles, grouped, rest } = treemapItems([{ label: "Big", value: 90 }, { label: "Autres", value: 10 }]);
+    expect(rest).toBe(10);
+    expect(grouped).toEqual([]);
+    expect(tiles).toEqual([{ label: "Big", value: 90 }, { label: "Autres", value: 10 }]);
   });
 });

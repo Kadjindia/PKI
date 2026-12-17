@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, treemapItems, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
   abandonRate, attentionPoints, comexStatus, comexValue, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
-  evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, newLabels, perHundred, periodBuckets, periodLabel, previousPeriod,
+  evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, namesOf, newLabels, perHundred, periodBuckets, periodLabel, previousPeriod,
   type ComexDef, type DomainData, type Indicator, type NsPeriod, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
 } from "@/lib/netskope";
 
@@ -233,10 +233,11 @@ function QueryCard({ query, results, period, scope, className }: {
   const form = formOf(query.key);
   let fresh: string[] | null = null;
   if (query.key === "shadow_risky_apps" && ind.state === "ok") {
+    const now = scope.domain === "all" ? monthFigure(query, results, period) : null;
     const before = scope.domain === "all"
-      ? monthFigure(query, results, previousPeriod(period))?.top ?? null
-      : scope.data?.figures[scope.data.previous]?.[query.key]?.[scope.domain]?.top ?? null;
-    fresh = before ? newLabels(ind.top, before) : null;
+      ? namesOf(monthFigure(query, results, previousPeriod(period)))
+      : namesOf(scope.data?.figures[scope.data.previous]?.[query.key]?.[scope.domain]);
+    fresh = before ? newLabels(namesOf(now) ?? ind.top, before) : null;
   }
   let sub: React.ReactNode = null;
   if (ind.state === "ok" && form === "bars") sub = <>Total de la période : {formatValue(ind.value, query.display.unit)}{query.display.unit !== "bytes" && COUNT_NOUN[query.key] ? ` ${COUNT_NOUN[query.key]}` : ""}</>;
@@ -291,7 +292,7 @@ export function SummaryTab({ byKey, results, period, scope }: { readonly byKey: 
   let newApps: string[] | null = null;
   if (risky) {
     const { now, prev } = figures(risky, results, period, scope);
-    newApps = now && prev ? newLabels(now.top, prev.top) : null;
+    newApps = now && prev ? newLabels(namesOf(now), namesOf(prev)) : null;
   }
   const points = attentionPoints(cards, { newApps, credentialsTop: creds ? figures(creds, results, period, scope).now?.top ?? null : null });
 
@@ -389,7 +390,14 @@ function StatBand({ items }: { readonly items: { label: string; value: string; s
   );
 }
 
-const noDaily = <p className="text-sm text-muted-foreground">Pas de détail jour par jour pour un domaine : les chiffres par domaine sont mensuels.</p>;
+/** Pas de courbe : chiffres par domaine (mensuels) ou période d'un seul jour. */
+const noDaily = (domain: string) => (
+  <p className="text-sm text-muted-foreground">
+    {domain === "all"
+      ? "La courbe jour par jour s'affiche à partir de 2 jours : élargissez la période."
+      : "Pas de détail jour par jour pour un domaine : les chiffres par domaine sont mensuels."}
+  </p>
+);
 
 /** Aire jour par jour, en dégradé. */
 function DailyArea({ points, format, title, className = "h-56" }: { readonly points: { day: string; value: number }[]; readonly format: (n: number) => string; readonly title: string; readonly className?: string }) {
@@ -548,16 +556,20 @@ function TreemapCellBody({ x = 0, y = 0, width = 0, height = 0, index = 0, name 
 }
 
 /** Treemap : chaque application est un pavé proportionnel au volume ; les plus petites sont regroupées. */
-function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string> }) {
+function AppTreemap({ top, unit, fresh, count }: { readonly top: TopEntry[]; readonly unit?: string; readonly fresh: Set<string>; readonly count?: number }) {
   // Sur téléphone, les pavés sont plus étroits : on regroupe davantage pour garder des noms lisibles.
   const narrow = useIsMobile();
   const share = narrow ? 0.06 : 0.04;
-  const { tiles, grouped } = narrow ? treemapItems(top, share, 6) : treemapItems(top, share, 10);
+  const { tiles, grouped, rest } = narrow ? treemapItems(top, share, 6) : treemapItems(top, share, 10);
   const [open, setOpen] = useState(false);
   const total = top.reduce((s, t) => s + t.value, 0) || 1;
-  const groupedTotal = grouped.reduce((s, t) => s + t.value, 0);
+  const groupedTotal = grouped.reduce((s, t) => s + t.value, 0) + rest;
+  // Applications du pavé « Autres » : toutes celles de la période moins celles qui ont leur pavé
+  const named = tiles.filter((t) => t.label !== OTHERS).length;
+  const othersCount = Math.max(grouped.length, (count ?? 0) - named);
+  const undetailed = othersCount - grouped.length;
   const data = tiles.map((t) => t.label === OTHERS
-    ? { name: `Autres (${grouped.length} applications)`, size: t.value, fresh: false, other: true }
+    ? { name: `Autres (${othersCount} applications)`, size: t.value, fresh: false, other: true }
     : { name: t.label, size: t.value, fresh: fresh.has(t.label), other: false });
   return (
     <div>
@@ -571,7 +583,7 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Autres applications à risque ({grouped.length})</DialogTitle>
+            <DialogTitle>Autres applications à risque ({othersCount})</DialogTitle>
             <DialogDescription>Applications pesant chacune moins de {Math.round(share * 100)} % du volume envoyé sur la période. Total : {formatValue(groupedTotal, unit)}.</DialogDescription>
           </DialogHeader>
           <ul className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
@@ -582,6 +594,13 @@ function AppTreemap({ top, unit, fresh }: { readonly top: TopEntry[]; readonly u
                 <span className="w-14 text-right text-xs text-muted-foreground tabular-nums">{t.value / total < 0.001 ? "< 0,1 %" : pctText(Math.round((t.value / total) * 1000) / 10)}</span>
               </li>
             ))}
+            {rest > 0 && (
+              <li className="flex items-center gap-3 py-2 text-muted-foreground">
+                <span className="flex-1 min-w-0 break-words italic">{undetailed > 0 ? `${undetailed} petites applications non détaillées` : "Petites applications non détaillées"}</span>
+                <span className="font-semibold tabular-nums">{formatValue(rest, unit)}</span>
+                <span className="w-14 text-right text-xs tabular-nums">{rest / total < 0.001 ? "< 0,1 %" : pctText(Math.round((rest / total) * 1000) / 10)}</span>
+              </li>
+            )}
           </ul>
         </DialogContent>
       </Dialog>
@@ -775,7 +794,7 @@ function ShadowTheme(d: ThemeData) {
   const volPrev = vol ? figures(vol, d.results, d.period, d.scope).prev : null;
   const appsNow = nowOf(d, "shadow_risky_apps");
   const before = apps ? figures(apps, d.results, d.period, d.scope).prev : null;
-  const fresh = appsNow && before ? newLabels(appsNow.top, before.top) ?? [] : [];
+  const fresh = appsNow && before ? newLabels(namesOf(appsNow), namesOf(before)) ?? [] : [];
   const t = volNow && volPrev ? trend(volNow.value, volPrev.value) : null;
   const days = vol && d.scope.domain === "all" ? dailySeries(vol, d.results, d.period).map((x) => ({ day: x.day, value: x.value })) : [];
   const threats = nowOf(d, "threats_blocked"), creds = nowOf(d, "compromised_credentials"), uba = nowOf(d, "uba_alerts");
@@ -783,15 +802,15 @@ function ShadowTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Volume vers des applications à risque", value: volNow ? formatValue(volNow.value, vol?.display.unit) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs période précédente`, help: COMEX_HELP.shadow_risky_volume },
-        { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(appsNow.top.length) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
+        { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(namesOf(appsNow)?.length ?? 0) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
         { label: "Nouvelles sur la période", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas sur la période précédente : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
-          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[220px] sm:h-[250px]" /> : noDaily}
+          {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[220px] sm:h-[250px]" /> : noDaily(d.scope.domain)}
         </Panel>
         <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu sur la période par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
-          {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} /> : <p className="text-sm text-muted-foreground">Aucune donnée sur la période.</p>}
+          {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} count={namesOf(appsNow)?.length} /> : <p className="text-sm text-muted-foreground">Aucune donnée sur la période.</p>}
         </Panel>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -831,7 +850,7 @@ function DlpTheme(d: ThemeData) {
         <Panel className="lg:col-span-3" title="Alertes jour par jour, selon l'action" help={QUERY_HELP.dlp_alerts} sub="Nombre d'alertes DLP par jour : bloquées, alerte seule ou utilisateur averti">
           {breakdown && breakdown.days.length > 1
             ? <StackedDays series={breakdown.series} days={breakdown.days} field={alerts?.display.label} title="Alertes DLP" noun="alertes DLP" />
-            : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} noun={COUNT_NOUN.dlp_alerts} /> : noDaily}
+            : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} noun={COUNT_NOUN.dlp_alerts} /> : <p className="text-sm text-muted-foreground">Aucune alerte DLP sur la période.</p>}
         </Panel>
         <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={QUERY_HELP.dlp_by_app} sub="Nombre d'alertes DLP par application">
           {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
@@ -860,7 +879,7 @@ function GenaiTheme(d: ThemeData) {
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
         <Panel className="lg:col-span-3" title="Actions par jour dans les principaux outils" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="Nombre d'actions par jour : les trois outils les plus utilisés de la pois, les autres regroupés">
-          {breakdown && breakdown.days.length > 1 ? <DailyLines series={breakdown.series} days={breakdown.days} field={users?.display.label} title="Actions IA" noun="actions" /> : noDaily}
+          {breakdown && breakdown.days.length > 1 ? <DailyLines series={breakdown.series} days={breakdown.days} field={users?.display.label} title="Actions IA" noun="actions" /> : noDaily(d.scope.domain)}
         </Panel>
         <Panel className="lg:col-span-2" title="Part de chaque outil" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="En nombre d'actions sur la période">
           {now?.top?.length ? <Donut top={now.top} field={users?.display.label} noun={COUNT_NOUN.genai_users} /> : <p className="text-sm text-muted-foreground">Aucune activité sur la période.</p>}
@@ -899,7 +918,7 @@ function CoachingTheme(d: ThemeData) {
         </Panel>
       </div>
       <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux de la période précédente" : undefined}>
-        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" /> : noDaily}
+        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" /> : noDaily(d.scope.domain)}
       </Panel>
     </>
   );
@@ -936,7 +955,7 @@ function HygieneTheme(d: ThemeData) {
           {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données sur la période.</p>}
         </Panel>
         <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible">
-          {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily}
+          {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily(d.scope.domain)}
         </Panel>
       </div>
     </>

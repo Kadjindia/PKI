@@ -70,6 +70,12 @@ ancienne.
   jour à l'autre). La période est maintenant écrite dans chaque requête ; les chiffres
   concordent avec Advanced Analytics. Après le déploiement de netskope-proxy, les anciens
   résultats sont effacés et les 60 derniers jours recalculés.
+- Netskope, Shadow IT : classement des applications à risque complet. Netskope ne triant pas ses
+  réponses, l'écran ne voyait que 200 applications prises au hasard ; il reçoit maintenant
+  toutes les applications, garde les plus fortes et compte le nombre exact d'applications
+  distinctes sur la période (et les nouvelles). Le pavé « Autres » indique les petites
+  applications non détaillées. Une période d'un seul jour affiche un message clair à la place de
+  la courbe.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
