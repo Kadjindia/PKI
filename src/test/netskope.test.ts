@@ -119,6 +119,7 @@ describe("netskope", () => {
     expect(share(monthFigure(q, res, "2026-11")!.top, /^1$/)).toBe(90);
     expect(displayLabel("user_status", "1")).toBe("Actif");
     expect(displayLabel("app", "Slack")).toBe("Slack");
+    expect(displayLabel("app", "")).toBe("Application non identifiée");
   });
 
   it("taux d'abandon indisponible sans avertissement", () => {
