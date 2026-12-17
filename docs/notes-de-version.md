@@ -83,6 +83,8 @@ ancienne.
   instances de l'entreprise (tenant d'entreprise), et non des applications approuvées du
   catalogue Netskope (« Sanctioned » dans la console, que l'API ne fournit pas).
 - Netskope : les alertes sans application affichent « Application non identifiée » au lieu de « — ».
+- Netskope : « Voir les N autres » sous les classements en barres (DLP par application, UBA, IA)
+  ouvre la liste complète, avec le rang, le nombre et la part de chaque élément.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un

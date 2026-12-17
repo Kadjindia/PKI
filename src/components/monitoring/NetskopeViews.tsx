@@ -136,9 +136,14 @@ function HistoryColumns({ points, format, title }: {
 }
 
 /** Classement en barres horizontales : libellé, barre, valeur. */
-function RankBars({ top, field, unit, fresh, limit = 8 }: { readonly top: TopEntry[]; readonly field?: string; readonly unit?: string; readonly fresh?: Set<string>; readonly limit?: number }) {
+function RankBars({ top, field, unit, fresh, limit = 8, title = "Classement complet" }: { readonly top: TopEntry[]; readonly field?: string; readonly unit?: string; readonly fresh?: Set<string>; readonly limit?: number; readonly title?: string }) {
+  const [open, setOpen] = useState(false);
   const shown = top.slice(0, limit);
   const max = Math.max(...shown.map((t) => t.value), 1);
+  const total = top.reduce((s, t) => s + t.value, 0) || 1;
+  const named = top.filter((t) => t.label !== OTHERS);
+  const rest = top.find((t) => t.label === OTHERS);
+  const pct = (v: number) => (v / total < 0.001 ? "< 0,1 %" : pctText(Math.round((v / total) * 1000) / 10));
   return (
     <ul className="space-y-2.5">
       {shown.map((t) => (
@@ -153,7 +158,39 @@ function RankBars({ top, field, unit, fresh, limit = 8 }: { readonly top: TopEnt
           </span>
         </li>
       ))}
-      {top.length > limit && <li className="text-xs text-muted-foreground">+ {top.length - limit} autres</li>}
+      {top.length > limit && (
+        <li>
+          <button type="button" onClick={() => setOpen(true)} className="text-xs text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+            Voir les {named.length - Math.min(limit, named.length)} autres
+          </button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent className="max-w-lg">
+              <DialogHeader>
+                <DialogTitle>{title} ({named.length})</DialogTitle>
+                <DialogDescription>Classement complet sur la période. Total : {formatValue(total, unit)}.</DialogDescription>
+              </DialogHeader>
+              <ol className="max-h-[60vh] overflow-y-auto divide-y divide-border text-sm">
+                {named.map((t, i) => (
+                  <li key={t.label} className="flex items-center gap-3 py-2">
+                    <span className="w-7 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                    <span className="flex-1 min-w-0 break-words">{displayLabel(field, t.label)}</span>
+                    <span className="font-semibold tabular-nums">{formatValue(t.value, unit)}</span>
+                    <span className="w-14 text-right text-xs text-muted-foreground tabular-nums">{pct(t.value)}</span>
+                  </li>
+                ))}
+                {rest && rest.value > 0 && (
+                  <li className="flex items-center gap-3 py-2 text-muted-foreground">
+                    <span className="w-7" />
+                    <span className="flex-1 min-w-0 break-words italic">Autres, non détaillés</span>
+                    <span className="font-semibold tabular-nums">{formatValue(rest.value, unit)}</span>
+                    <span className="w-14 text-right text-xs tabular-nums">{pct(rest.value)}</span>
+                  </li>
+                )}
+              </ol>
+            </DialogContent>
+          </Dialog>
+        </li>
+      )}
     </ul>
   );
 }
@@ -821,7 +858,7 @@ function ShadowTheme(d: ThemeData) {
           <Tiles top={creds?.top ?? []} />
         </Panel>
         <Panel title="Comportements anormaux (UBA)" help={QUERY_HELP.uba_alerts} sub="Nombre d'alertes, par type de comportement">
-          {uba?.top?.length ? <RankBars top={uba.top} field={d.q("uba_alerts")?.display.label} limit={5} /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
+          {uba?.top?.length ? <RankBars top={uba.top} field={d.q("uba_alerts")?.display.label} limit={5} title="Comportements anormaux" /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
         </Panel>
         {d.q("managed_apps_share") && <QueryCard query={d.q("managed_apps_share")!} results={d.results} period={d.period} scope={d.scope} />}
       </div>
@@ -853,7 +890,7 @@ function DlpTheme(d: ThemeData) {
             : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} noun={COUNT_NOUN.dlp_alerts} /> : <p className="text-sm text-muted-foreground">Aucune alerte DLP sur la période.</p>}
         </Panel>
         <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={QUERY_HELP.dlp_by_app} sub="Nombre d'alertes DLP par application">
-          {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
+          {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} title="Applications par lesquelles des données tentent de sortir" /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
         </Panel>
       </div>
       <Panel title="Incidents DLP par sévérité" help={QUERY_HELP.dlp_incident_severity} sub="Nombre d'incidents, du plus grave (foncé) au moins grave (clair)">
@@ -887,7 +924,7 @@ function GenaiTheme(d: ThemeData) {
       </div>
       <Panel title="Données sensibles envoyées vers l'IA, par outil" help={QUERY_HELP.genai_dlp}
         sub={sensitive && sensitive.value > 0 ? <span style={{ color: "var(--status-warn)" }}>Chaque envoi est une donnée de l'entreprise potentiellement réutilisée par un service externe.</span> : undefined}>
-        {sensitive?.top?.length ? <RankBars top={sensitive.top} field={d.q("genai_dlp")?.display.label} limit={6} /> : <p className="text-sm text-muted-foreground">Aucun envoi détecté sur la période.</p>}
+        {sensitive?.top?.length ? <RankBars top={sensitive.top} field={d.q("genai_dlp")?.display.label} limit={6} title="Données sensibles envoyées aux IA" /> : <p className="text-sm text-muted-foreground">Aucun envoi détecté sur la période.</p>}
       </Panel>
     </>
   );
