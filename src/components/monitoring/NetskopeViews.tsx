@@ -911,7 +911,7 @@ function GenaiTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Actions dans des outils d'IA", value: now ? formatValue(now.value) : "—", sub: `actions sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: `${QUERY_HELP.genai_users} ${ACTION_NOTE}` },
-        { label: "Outils utilisés", value: now?.top ? formatValue(now.top.length) : "—", sub: now?.top?.[0] ? `le plus utilisé : ${now.top[0].label}` : undefined, help: "Nombre d'outils d'IA générative différents utilisés sur la période." },
+        { label: "Outils utilisés", value: now?.top ? formatValue(namesOf(now)?.length ?? 0) : "—", sub: now?.top?.[0] ? `le plus utilisé : ${displayLabel(users?.display.label, now.top[0].label)}` : undefined, help: "Nombre d'outils d'IA générative différents utilisés sur la période." },
         { label: "Envois de données sensibles", value: sensitive ? formatValue(sensitive.value) : "—", sub: "alertes DLP vers des outils d'IA", help: QUERY_HELP.genai_dlp },
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
