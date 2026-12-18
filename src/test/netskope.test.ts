@@ -201,6 +201,7 @@ describe("écran par thèmes", () => {
   });
   it("écrit l'évolution en points ou en %", () => {
     expect(evolutionText(def("managed_apps_share"), 78, 75)).toBe("+3 pts");
+    expect(evolutionText(def("coaching_decisions"), 99.97, 99.9)).toBe("+0,07 pt");
     expect(evolutionText(def("shadow_risky_volume"), 88, 100)).toBe("−12 %");
   });
   it("classe les points d'attention du plus grave au plus rassurant", () => {
