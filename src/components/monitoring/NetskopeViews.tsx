@@ -242,7 +242,7 @@ function Funnel({ top }: { readonly top: TopEntry[] }) {
           </span>
           <span className="text-sm leading-tight">
             {s.label}
-            <span className="block text-xs text-muted-foreground tabular-nums">{formatValue(s.value)}{i > 0 ? ` · ${(Math.round((s.value / warned) * 1000) / 10).toLocaleString("fr-FR")} %` : ""}</span>
+            <span className="block text-xs text-muted-foreground tabular-nums">{formatValue(s.value)}{i > 0 ? ` · ${s.value > 0 && s.value / warned < 0.0001 ? "< 0,01 %" : ratePct(Math.round((s.value / warned) * 10000) / 100)}` : ""}</span>
           </span>
         </li>
       ))}
@@ -301,7 +301,8 @@ function QueryCard({ query, results, period, scope, className }: {
 // ---------------------------------------------------------------------------
 
 function comexFormat(def: ComexDef, unit?: string) {
-  return def.kind === "value" ? (n: number) => formatValue(n, unit) : (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+  if (def.kind === "value") return (n: number) => formatValue(n, unit);
+  return def.kind === "abandon" ? ratePct : (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
 }
 
 export function SummaryTab({ byKey, results, period, scope }: { readonly byKey: Map<string, NsQuery>; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope }) {
@@ -384,6 +385,8 @@ export function SummaryTab({ byKey, results, period, scope }: { readonly byKey: 
 const CAT = ["var(--viz-cat-1)", "var(--viz-cat-2)", "var(--viz-cat-3)"];
 const catColor = (label: string, i: number) => (label === OTHERS ? "var(--viz-other)" : CAT[i] ?? "var(--viz-other)");
 const pctText = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+/** Taux proche de 100 % (abandon après avertissement) : 2 décimales, pour que 99,97 % ne s'affiche pas « 100 % ». */
+const ratePct = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} %`;
 
 interface ThemeData { readonly q: (key: string) => NsQuery | undefined; readonly results: NsResult[]; readonly period: NsPeriod; readonly scope: Scope }
 
@@ -720,7 +723,7 @@ function DailyLines({ series, days, field, title, noun }: { readonly series: str
 }
 
 /** Courbe d'un taux jour par jour, avec une ligne de référence en pointillé. */
-function RateLine({ points, reference, title }: { readonly points: { day: string; value: number }[]; readonly reference: { value: number; label: string } | null; readonly title: string }) {
+function RateLine({ points, reference, title, format = pctText }: { readonly points: { day: string; value: number }[]; readonly reference: { value: number; label: string } | null; readonly title: string; readonly format?: (n: number) => string }) {
   return (
     <div className="h-56" role="img" aria-label={`${title}, jour par jour`}>
       <ResponsiveContainer width="100%" height="100%">
@@ -728,7 +731,7 @@ function RateLine({ points, reference, title }: { readonly points: { day: string
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
           <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} domain={["auto", "auto"]} tickFormatter={(v) => pctText(Math.round(Number(v) * 10) / 10)} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [pctText(Number(v)), title]} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
           {reference && <ReferenceLine y={reference.value} stroke="hsl(var(--muted-foreground))" strokeDasharray="5 4" label={{ value: reference.label, position: "insideTopRight", fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />}
           <Line type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2.5} dot={{ r: 3, fill: "var(--viz-1)" }} activeDot={{ r: 6 }} isAnimationActive={false} />
         </LineChart>
@@ -745,7 +748,7 @@ function Gauge({ value, marker, markerLabel }: { readonly value: number; readonl
   const m = marker === null ? null : pt(Math.max(0, Math.min(100, marker)));
   const inner = (p: number) => { const a = Math.PI * (1 - p / 100); return [cx + (r - 22) * Math.cos(a), cy - (r - 22) * Math.sin(a)]; };
   return (
-    <svg viewBox="0 0 220 130" className="w-full max-w-sm mx-auto" role="img" aria-label={`Jauge : ${pctText(value)}`}>
+    <svg viewBox="0 0 220 130" className="w-full max-w-sm mx-auto" role="img" aria-label={`Jauge : ${ratePct(value)}`}>
       <path d={arc(100)} fill="none" stroke="hsl(var(--muted))" strokeWidth={20} strokeLinecap="round" />
       <path d={arc(Math.max(0.5, Math.min(100, value)))} fill="none" stroke="var(--viz-strong)" strokeWidth={20} strokeLinecap="round" />
       {m && marker !== null && (
@@ -754,7 +757,7 @@ function Gauge({ value, marker, markerLabel }: { readonly value: number; readonl
           <title>{markerLabel}</title>
         </>
       )}
-      <text x={cx} y={cy - 12} textAnchor="middle" fontSize={30} fontWeight={700} fill="hsl(var(--foreground))">{pctText(value)}</text>
+      <text x={cx} y={cy - 12} textAnchor="middle" fontSize={30} fontWeight={700} fill="hsl(var(--foreground))">{ratePct(value)}</text>
       <text x={cx} y={cy + 8} textAnchor="middle" fontSize={10} fill="hsl(var(--muted-foreground))">{markerLabel}</text>
     </svg>
   );
@@ -942,20 +945,20 @@ function CoachingTheme(d: ThemeData) {
   return (
     <>
       <StatBand items={[
-        { label: "Taux d'abandon", value: rate === null ? "—" : pctText(rate), sub: prevRate === null ? undefined : `période précédente : ${pctText(prevRate)}`, help: COMEX_HELP.coaching_decisions },
+        { label: "Taux d'abandon", value: rate === null ? "—" : ratePct(rate), sub: prevRate === null ? undefined : `période précédente : ${ratePct(prevRate)}`, help: COMEX_HELP.coaching_decisions },
         { label: "Avertissements affichés", value: fig.now ? formatValue(get("useralert")) : "—", sub: "messages d'avertissement vus par les utilisateurs", help: QUERY_HELP.coaching_decisions },
         { label: "Contournements", value: fig.now ? formatValue(get("bypass")) : "—", sub: "avertissements passés outre avec une justification", help: "Avertissements après lesquels l'utilisateur a poursuivi en donnant une justification. Un nombre élevé peut signaler une règle mal comprise ou trop contraignante." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Efficacité des avertissements" help={COMEX_HELP.coaching_decisions} sub="Part des avertissements après lesquels l'utilisateur renonce">
-          {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de période précédente" : `repère : période précédente (${pctText(prevRate)})`} />}
+          {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de période précédente" : `repère : période précédente (${ratePct(prevRate)})`} />}
         </Panel>
         <Panel title="Ce que font les utilisateurs avertis" help={QUERY_HELP.coaching_decisions} sub="Nombre d'avertissements, puis ce qui a suivi">
           {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p>}
         </Panel>
       </div>
       <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux de la période précédente" : undefined}>
-        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" /> : noDaily(d.scope.domain)}
+        {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" format={ratePct} /> : noDaily(d.scope.domain)}
       </Panel>
     </>
   );
@@ -1037,7 +1040,7 @@ export function DomainHeatmap({ data, byKey, onPick }: { readonly data: DomainDa
   const exposure = (c: (typeof HEAT_COLUMNS)[number], d: string): number | null => {
     const f = fig(c.key, d);
     if (!f) return null;
-    if ("abandon" in c) { const a = abandonRate(f.top); return a === null ? null : Math.round((100 - a) * 10) / 10; }
+    if ("abandon" in c) { const a = abandonRate(f.top); return a === null ? null : Math.round((100 - a) * 100) / 100; }
     return c.per100 ? perHundred(f.value, domainUsers(data, d)) : f.value;
   };
   const max = new Map<string, number>(cols.map((c) => [c.key, Math.max(0, ...domains.map((d) => exposure(c, d) ?? 0))]));

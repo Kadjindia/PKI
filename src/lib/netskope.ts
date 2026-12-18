@@ -451,7 +451,8 @@ export function comexStatus(def: ComexDef, now: number | null, previous: number 
 export function evolutionText(def: ComexDef, now: number | null, previous: number | null): string | null {
   if (now === null || previous === null) return null;
   if (def.kind !== "value") {
-    const d = Math.round((now - previous) * 10) / 10;
+    const k = def.kind === "abandon" ? 100 : 10;
+    const d = Math.round((now - previous) * k) / k;
     return `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toLocaleString("fr-FR")} pt${Math.abs(d) >= 2 ? "s" : ""}`;
   }
   const t = trend(now, previous);
