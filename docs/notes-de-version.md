@@ -89,6 +89,10 @@ ancienne.
   souvent la plus nombreuse, n'apparaissait que dans la barre).
 - Netskope : le taux d'abandon après avertissement (Culture cyber, Synthèse) s'affiche avec
   2 décimales (99,97 % au lieu de « 100 % »), comme la part des utilisateurs qui poursuivent.
+- Netskope : affichages remis au propre, surtout sur téléphone. Les noms d'applications longs
+  passent sur 2 lignes au lieu d'être coupés, la légende de la jauge et l'étiquette « pic » ne
+  débordent plus, les cartes de la Synthèse placent leur histogramme sous le chiffre sur petit
+  écran, et les courbes en % ne montent plus au-delà de 100 %.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un

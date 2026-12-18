@@ -116,7 +116,7 @@ function HistoryColumns({ points, format, title }: {
   const data = points.filter((p) => p.value !== null).map((p, i, all) => ({ ...p, value: p.value ?? 0, last: i === all.length - 1 }));
   if (data.length < 2) return null;
   return (
-    <div className="h-24 w-full max-w-[220px]" role="img" aria-label={`${title} : évolution sur la période`}>
+    <div className="h-24 w-full sm:max-w-[220px] sm:shrink-0" role="img" aria-label={`${title} : évolution sur la période`}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 16, right: 0, left: 0, bottom: 0 }} barCategoryGap={data.length > 12 ? 1 : 3} maxBarSize={28}>
           <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} />
@@ -147,8 +147,8 @@ function RankBars({ top, field, unit, fresh, limit = 8, title = "Classement comp
   return (
     <ul className="space-y-2.5">
       {shown.map((t) => (
-        <li key={t.label} className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm">
-          <span className="truncate" title={displayLabel(field, t.label)}>
+        <li key={t.label} className="grid grid-cols-[minmax(0,11rem)_1fr] items-center gap-3 text-sm">
+          <span className="line-clamp-2 break-words leading-tight" title={displayLabel(field, t.label)}>
             {displayLabel(field, t.label)}
             {fresh?.has(t.label) && <span className="ml-1.5 text-[10px] font-semibold uppercase" style={{ color: "var(--status-warn)" }}>nouveau</span>}
           </span>
@@ -341,9 +341,9 @@ export function SummaryTab({ byKey, results, period, scope }: { readonly byKey: 
           <Card key={c.def.key}>
             <CardContent className="p-5">
               <p className="text-sm text-muted-foreground flex items-center gap-1.5">{c.def.title} <Help text={COMEX_HELP[c.def.key]} title={c.def.title} /></p>
-              <div className="flex items-end justify-between gap-3 mt-1">
-                <div className="space-y-1 min-w-0">
-                  <p className="text-3xl font-bold">{c.shown}</p>
+              <div className="flex flex-col gap-3 mt-1 sm:flex-row sm:items-end sm:justify-between">
+                <div className="space-y-1 min-w-0 sm:flex-1">
+                  <p className="text-3xl font-bold whitespace-nowrap">{c.shown}</p>
                   {c.def.kind === "value" && c.query?.display.unit !== "bytes" && COUNT_NOUN[c.def.key] && <p className="text-xs text-muted-foreground">{COUNT_NOUN[c.def.key]} sur la période</p>}
                   {c.ind.state !== "ok" && c.ind.state !== "missing" && <Unavailable ind={c.ind} />}
                   {c.evolution && <p className="text-xs text-muted-foreground" title="Comparé à la période précédente de même durée">{c.evolution} vs période précédente</p>}
@@ -457,7 +457,14 @@ function DailyArea({ points, format, title, className = "h-56" }: { readonly poi
           <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => (Number(v) === 0 ? "0" : format(Number(v)))} />
           <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
           <Area type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2} fill="url(#ns-area)" dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
-          {peak && <ReferenceDot x={peak.day} y={peak.value} r={4} fill="var(--viz-strong)" stroke="hsl(var(--card))" label={{ value: `pic : ${format(peak.value)}`, position: "top", fill: "hsl(var(--foreground))", fontSize: 11, fontWeight: 600 }} />}
+          {peak && <ReferenceDot x={peak.day} y={peak.value} r={4} fill="var(--viz-strong)" stroke="hsl(var(--card))" label={(props: { viewBox?: { x?: number; y?: number; width?: number } }) => {
+            // Près d'un bord, le libellé s'aligne vers l'intérieur pour ne pas sortir du graphique.
+            const at = points.findIndex((p) => p.day === peak.day) / Math.max(1, points.length - 1);
+            const vb = props.viewBox ?? {};
+            const x = (vb.x ?? 0) + (vb.width ?? 0) / 2;
+            const anchor = at > 0.75 ? "end" : at < 0.25 ? "start" : "middle";
+            return <text x={anchor === "end" ? x + 4 : anchor === "start" ? x - 4 : x} y={(vb.y ?? 0) - 6} textAnchor={anchor} fill="hsl(var(--foreground))" fontSize={11} fontWeight={600}>pic : {format(peak.value)}</text>;
+          }} />}
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -656,7 +663,7 @@ function Tiles({ top }: { readonly top: TopEntry[] }) {
       {top.slice(0, 6).map((t) => (
         <div key={t.label} className="rounded-lg border border-border p-3">
           <p className="text-2xl font-bold tabular-nums" style={{ color: "var(--status-crit)" }}>{formatValue(t.value)}</p>
-          <p className="text-xs text-muted-foreground truncate" title={t.label}>{t.label}</p>
+          <p className="text-xs text-muted-foreground line-clamp-2 break-words leading-tight" title={t.label}>{t.label}</p>
           <p className="text-[11px] text-muted-foreground">{t.value > 1 ? "alertes" : "alerte"}</p>
         </div>
       ))}
@@ -730,9 +737,9 @@ function RateLine({ points, reference, title, format = pctText }: { readonly poi
         <LineChart data={points} margin={{ top: 14, right: 12, left: 4, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
-          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} domain={["auto", "auto"]} tickFormatter={(v) => pctText(Math.round(Number(v) * 10) / 10)} />
+          <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} domain={[(min: number) => Math.max(0, Math.floor(min - 1)), (max: number) => Math.min(100, Math.ceil(max + 1))]} tickFormatter={(v) => pctText(Math.round(Number(v) * 10) / 10)} />
           <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
-          {reference && <ReferenceLine y={reference.value} stroke="hsl(var(--muted-foreground))" strokeDasharray="5 4" label={{ value: reference.label, position: "insideTopRight", fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />}
+          {reference && <ReferenceLine y={reference.value} ifOverflow="extendDomain" stroke="hsl(var(--muted-foreground))" strokeDasharray="5 4" />}
           <Line type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2.5} dot={{ r: 3, fill: "var(--viz-1)" }} activeDot={{ r: 6 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
@@ -748,7 +755,8 @@ function Gauge({ value, marker, markerLabel }: { readonly value: number; readonl
   const m = marker === null ? null : pt(Math.max(0, Math.min(100, marker)));
   const inner = (p: number) => { const a = Math.PI * (1 - p / 100); return [cx + (r - 22) * Math.cos(a), cy - (r - 22) * Math.sin(a)]; };
   return (
-    <svg viewBox="0 0 220 130" className="w-full max-w-sm mx-auto" role="img" aria-label={`Jauge : ${ratePct(value)}`}>
+    <div className="w-full max-w-sm mx-auto">
+    <svg viewBox="0 0 220 118" className="w-full" role="img" aria-label={`Jauge : ${ratePct(value)}, ${markerLabel}`}>
       <path d={arc(100)} fill="none" stroke="hsl(var(--muted))" strokeWidth={20} strokeLinecap="round" />
       <path d={arc(Math.max(0.5, Math.min(100, value)))} fill="none" stroke="var(--viz-strong)" strokeWidth={20} strokeLinecap="round" />
       {m && marker !== null && (
@@ -758,8 +766,9 @@ function Gauge({ value, marker, markerLabel }: { readonly value: number; readonl
         </>
       )}
       <text x={cx} y={cy - 12} textAnchor="middle" fontSize={30} fontWeight={700} fill="hsl(var(--foreground))">{ratePct(value)}</text>
-      <text x={cx} y={cy + 8} textAnchor="middle" fontSize={10} fill="hsl(var(--muted-foreground))">{markerLabel}</text>
     </svg>
+    <p className="text-xs text-muted-foreground text-center mt-1">{markerLabel}</p>
+    </div>
   );
 }
 
@@ -957,7 +966,7 @@ function CoachingTheme(d: ThemeData) {
           {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p>}
         </Panel>
       </div>
-      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? "Le pointillé rappelle le taux de la période précédente" : undefined}>
+      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? `Le pointillé rappelle le taux de la période précédente (${ratePct(prevRate)})` : undefined}>
         {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" format={ratePct} /> : noDaily(d.scope.domain)}
       </Panel>
     </>
@@ -994,7 +1003,7 @@ function HygieneTheme(d: ThemeData) {
         <Panel title="Appareils utilisés" help={QUERY_HELP.unmanaged_devices} sub="Une case = 1 % des actions cloud de la période">
           {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données sur la période.</p>}
         </Panel>
-        <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible">
+        <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible (98 %)">
           {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily(d.scope.domain)}
         </Panel>
       </div>
