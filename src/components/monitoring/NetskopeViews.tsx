@@ -1049,7 +1049,13 @@ export function DomainHeatmap({ data, byKey, onPick }: { readonly data: DomainDa
   const exposure = (c: (typeof HEAT_COLUMNS)[number], d: string): number | null => {
     const f = fig(c.key, d);
     if (!f) return null;
-    if ("abandon" in c) { const a = abandonRate(f.top); return a === null ? null : Math.round((100 - a) * 100) / 100; }
+    if ("abandon" in c) {
+      // Part des avertis qui poursuivent, sans arrondi : une seule poursuite reste visible
+      const a = abandonRate(f.top);
+      if (a === null) return null;
+      const get = (l: string) => f.top.find((t) => t.label.toLowerCase() === l)?.value ?? 0;
+      return ((get("proceed") + get("bypass")) / get("useralert")) * 100;
+    }
     return c.per100 ? perHundred(f.value, domainUsers(data, d)) : f.value;
   };
   const max = new Map<string, number>(cols.map((c) => [c.key, Math.max(0, ...domains.map((d) => exposure(c, d) ?? 0))]));
@@ -1086,7 +1092,7 @@ export function DomainHeatmap({ data, byKey, onPick }: { readonly data: DomainDa
                     const m = max.get(c.key) ?? 0;
                     const step = m > 0 ? Math.min(4, Math.floor((v / m) * 4.999)) : 0;
                     const unit = "abandon" in c ? undefined : byKey.get(c.key)?.display.unit;
-                    const text = "abandon" in c ? `${v.toLocaleString("fr-FR")} %` : formatValue(v, unit);
+                    const text = "abandon" in c ? (v > 0 && v < 0.01 ? "< 0,01 %" : ratePct(Math.round(v * 100) / 100)) : formatValue(v, unit);
                     return (
                       <td key={c.key} className="px-3 py-2 text-right text-sm tabular-nums rounded-md" title={`${d} · ${c.title} : ${text}`}
                         style={{ background: `var(--viz-heat-${step})`, color: step >= 3 ? "var(--viz-heat-ink)" : "hsl(var(--foreground))" }}>
