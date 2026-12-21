@@ -95,6 +95,9 @@ ancienne.
   écran, et les courbes en % ne montent plus au-delà de 100 %.
 - Netskope, onglet Domaines : la colonne « Poursuivent après avertissement » affiche 2 décimales,
   et « < 0,01 % » au lieu de « 0 % » quand quelques personnes ont poursuivi.
+- Netskope : infobulles revues. Elles ne répètent plus le titre (icône « i » et survol des
+  graphiques) et chaque visuel a sa propre explication (jauge, courbes, pavés, postes sans
+  client, avertissements affichés…).
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un
