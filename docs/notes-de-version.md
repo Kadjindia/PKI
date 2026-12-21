@@ -106,6 +106,9 @@ ancienne.
   journée, environ 2 400 au lieu de 5 359 fiches conservées), selon le statut du client Netskope
   (Activé / Désactivé) et non plus l'état du compte utilisateur. Déploiement : netskope-proxy,
   migration 20261221090000, puis recalcul de clients_status.
+- Netskope : l'outil de diagnostic (`?diag=1`, « Tester l'accès » et « Essayer ») est retiré
+  du site et de la fonction, la recette des chiffres étant terminée. Les requêtes de test sont à
+  supprimer dans le Studio.
 - Qualys : une page de vulnérabilités que Qualys ne renvoie pas ne fait plus échouer le calcul de
   nuit. Les pages passent de 100 à 50 actifs (une page de 100 actifs atteignait 41,5 Mo). Si
   une page ne revient pas, la lecture redemande moins d'actifs à la fois (12, 3 puis 1) ; un

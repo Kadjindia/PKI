@@ -5,8 +5,6 @@
 // (netskope_results). Les indicateurs sont calculés par l'écran.
 //
 // Actions :
-//   diag    (RSSI)  sondes des endpoints et du catalogue : codes HTTP et noms des champs, sans valeurs
-//   try     (RSSI)  exécute une requête (du catalogue ou libre, endpoints autorisés), sans l'enregistrer
 //   cron    (tâche planifiée, x-cron-secret)  calcule les périodes manquantes
 //   history (RSSI, équipe SSI, DSI)  catalogue et résultats des 13 derniers mois
 //   domains (RSSI, équipe SSI, DSI)  totaux par domaine d'un mois et du mois précédent
@@ -36,7 +34,6 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 // Endpoints de lecture autorisés (même liste que la contrainte de netskope_queries)
-const ENDPOINT_RE = /^(events\/datasearch\/(application|page|alert|incident|network|clientstatus)|infrastructure\/publishers|steering\/apps\/private)$/;
 const PARAM_NAMES = ["query", "fields", "groupbys", "orderby", "limit", "offset"];
 const MAX_ROWS = 200;
 // Lignes demandées pour un classement, avant tri et regroupement du reste
@@ -117,7 +114,6 @@ async function callNetskope(endpoint: string, params: Record<string, unknown>, f
   return { status: 0, rows: [], total: 0, error: "Échec de l'appel" };
 }
 
-const fieldsOf = (c: Call) => (c.rows[0] ? Object.keys(c.rows[0]).sort() : []);
 
 // ---------------------------------------------------------------------------
 // Périodes (UTC)
@@ -202,50 +198,6 @@ async function splitQuery(q: Query, from: Date, to: Date, rh: Map<string, string
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-
-const PROBES = [
-  ...["application", "page", "alert", "incident", "network", "clientstatus"].map((t) => `events/datasearch/${t}`),
-  "infrastructure/publishers",
-  "steering/apps/private",
-];
-
-async function diag(admin: Admin) {
-  const to = new Date();
-  const from = new Date(to.getTime() - 3_600_000);
-  const probes = [];
-  for (const endpoint of PROBES) {
-    const c = await callNetskope(endpoint, { limit: 1 }, from, to);
-    probes.push({ key: endpoint, status: c.status, results: c.total, fields: fieldsOf(c), error: c.error });
-  }
-  const { data: queries } = await admin.from("netskope_queries").select("key, endpoint, params, enabled").order("key");
-  const catalog = [];
-  for (const q of (queries ?? []) as Query[]) {
-    if (!q.enabled) continue;
-    const c = await callNetskope(q.endpoint, q.params, new Date(to.getTime() - DAY), to);
-    catalog.push({ key: `catalogue/${q.key}`, status: c.status, results: c.total, fields: fieldsOf(c), error: c.error });
-  }
-  return { tenant: NETSKOPE_TENANT, at: to.toISOString(), probes: [...probes, ...catalog] };
-}
-
-async function tryQuery(admin: Admin, body: Record<string, unknown>) {
-  let endpoint = String(body.endpoint ?? "");
-  let params = (body.params && typeof body.params === "object" ? body.params : {}) as Record<string, unknown>;
-  if (typeof body.key === "string" && body.key) {
-    const { data } = await admin.from("netskope_queries").select("endpoint, params").eq("key", body.key).maybeSingle();
-    if (!data) return json({ error: "Requête inconnue dans le catalogue" }, 404);
-    endpoint = data.endpoint;
-    params = data.params ?? {};
-  }
-  if (!ENDPOINT_RE.test(endpoint)) return json({ error: "Endpoint Netskope non autorisé" }, 403);
-  if (/(^|,)\s*user\s*(,|$)/i.test(String(params.groupbys ?? ""))) {
-    return json({ error: "Regroupement par utilisateur refusé : l'écran n'affiche pas de données nominatives" }, 400);
-  }
-  const limit = Math.min(Number(params.limit ?? 20) || 20, 50);
-  const hours = Math.min(Math.max(Number(body.hours ?? 24) || 24, 1), 24 * 31);
-  const to = new Date();
-  const c = await callNetskope(endpoint, { ...params, limit }, new Date(to.getTime() - hours * 3_600_000), to);
-  return json({ endpoint, params: { ...params, limit }, hours, ...c, rows: c.rows.slice(0, 50) });
-}
 
 async function cron(admin: Admin) {
   const started = Date.now();
@@ -455,11 +407,6 @@ Deno.serve(async (req) => {
   if (body.action === "import_rh" || body.action === "rh_status") {
     if (role !== "rssi") return json({ error: "Référentiel RH réservé au profil RSSI" }, 403);
     return body.action === "import_rh" ? await importRh(admin, body) : await rhStatus(admin);
-  }
-
-  if (body.action === "diag" || body.action === "try") {
-    if (role !== "rssi") return json({ error: "Diagnostic réservé au profil RSSI" }, 403);
-    return body.action === "diag" ? json(await diag(admin)) : await tryQuery(admin, body);
   }
 
   return json({ error: "Action Netskope inconnue" }, 400);
