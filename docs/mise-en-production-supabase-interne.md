@@ -266,3 +266,23 @@ des noms : le nombre d'applications est exact, sur un jour comme sur une périod
    soient revenus.
 4. **Contrôle** : onglet Shadow IT sur un jour ; le nombre d'applications et les premiers pavés
    correspondent à Advanced Analytics (Page Events, CCL poor/low, dimension Application).
+
+### Netskope : état des postes comme la console (décembre 2026)
+
+Sans filtre de date, l'état des postes comptait toutes les fiches conservées par Netskope
+(5 359 postes, dont d'anciens postes) contre 2 394 dans la console (Client Netskope >
+Appareils, « Last 1 day »), et lisait l'état du compte utilisateur au lieu de celui du client.
+La fonction compte désormais les postes vus depuis le début de la journée, et la requête
+regroupe par statut du client (0 = activé, 1 = désactivé).
+
+1. **Ticket DSI** : remplacer le dossier `netskope-proxy` (peut partir avec le ticket des
+   classements complets), puis `docker compose up -d --force-recreate functions`.
+2. **Après le déploiement (RSSI, Studio)** : migration
+   `20261221090000_netskope_postes.sql`, puis
+   `DELETE FROM public.netskope_results WHERE query_key = 'clients_status';` et
+   `SELECT public.call_netskope();` toutes les 2 minutes jusqu'à `"remaining": 0`.
+3. **Site** : nouvelle image (libellés Activé / Désactivé).
+4. **Contrôle** : onglet Postes sur « Dernier(s) 1 jour » ; le total et les postes activés sont
+   proches de la console, période « Last 1 day ».
+   Les jours d'avant le déploiement sont approximatifs : un poste revu depuis n'y est plus
+   compté le jour où il a été vu pour la dernière fois avant.

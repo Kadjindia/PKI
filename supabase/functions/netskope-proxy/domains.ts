@@ -125,12 +125,18 @@ export function averageMatchRate(days: DayResult[]): number | null {
 /**
  * Filtre de période ajouté à la requête. Netskope ignore start_time et end_time sur la
  * recherche d'événements et renvoie alors tout l'historique conservé (vérifié en décembre 2026
- * contre Advanced Analytics). L'état des postes (clientstatus) est un instantané : pas de filtre.
+ * contre Advanced Analytics).
+ * État des postes (clientstatus) : une fiche par poste, dont `timestamp` est la date de mise à
+ * jour. On garde les postes vus depuis le début de la journée (`last_event_timestamp`, sans
+ * borne de fin, pour ne pas écarter un poste revu le lendemain avant le calcul) : c'est le parc
+ * actif, comme « Last 1 day » dans la console (vérifié le 21/12/2026 : 2 438 contre 2 394).
  */
 export function withPeriod(endpoint: string, query: unknown, from: Date, to: Date): string | undefined {
   const q = typeof query === "string" ? query.trim() : "";
-  if (!endpoint.startsWith("events/datasearch/") || endpoint === "events/datasearch/clientstatus") return q || undefined;
-  const clause = `timestamp gte ${Math.floor(from.getTime() / 1000)} and timestamp lt ${Math.floor(to.getTime() / 1000)}`;
+  if (!endpoint.startsWith("events/datasearch/")) return q || undefined;
+  const clause = endpoint === "events/datasearch/clientstatus"
+    ? `last_event_timestamp gte ${Math.floor(from.getTime() / 1000)}`
+    : `timestamp gte ${Math.floor(from.getTime() / 1000)} and timestamp lt ${Math.floor(to.getTime() / 1000)}`;
   if (!q) return clause;
   return /\bor\b/i.test(q) ? `(${q}) and ${clause}` : `${q} and ${clause}`;
 }

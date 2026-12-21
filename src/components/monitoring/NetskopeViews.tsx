@@ -989,7 +989,7 @@ function HygieneTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Postes protégés", value: protectedPct === null ? "—" : pctText(protectedPct), sub: now ? `sur ${formatValue(now.value)} postes` : undefined, help: COMEX_HELP.clients_status },
-        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes inactifs ou à l'état inconnu", help: VISUAL_HELP.clients_without },
+        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes dont le client Netskope est désactivé", help: VISUAL_HELP.clients_without },
         { label: "Activité depuis des appareils non gérés", value: unmanagedPct === null ? "—" : pctText(unmanagedPct), sub: `des actions cloud viennent d'un appareil non géré${unclassifiedPct ? ` · ${pctText(unclassifiedPct)} sans classement` : ""}`, help: `${QUERY_HELP.unmanaged_devices} ${ACTION_NOTE}` },
       ]} />
       <div className="grid gap-4 lg:grid-cols-3">
