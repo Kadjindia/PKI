@@ -217,7 +217,9 @@ describe("écran par thèmes", () => {
   });
   it("prépare le graphique principal selon la forme", () => {
     expect(heroValue("coaching_decisions", { value: 0, top: [{ label: "useralert", value: 100 }, { label: "proceed", value: 20 }] })).toBe(80);
-    expect(heroValue("clients_status", { value: 0, top: [{ label: "1", value: 97 }, { label: "0", value: 3 }] })).toBe(97);
+    expect(heroValue("clients_status", { value: 0, top: [{ label: "0", value: 97 }, { label: "1", value: 3 }] })).toBe(97);
+    expect(displayLabel("last_seen_device_event.status", "0")).toBe("Activé");
+    expect(displayLabel("last_seen_device_event.status", "1")).toBe("Désactivé");
     expect(heroValue("dlp_alerts", { value: 12, top: [] })).toBe(12);
   });
   it("a un texte d'aide pour chaque indicateur", () => {
@@ -304,8 +306,10 @@ describe("withPeriod (période écrite dans la requête Netskope)", () => {
     expect(withPeriod("events/datasearch/page", "ccl eq 'poor' or ccl eq 'low'", from, to))
       .toBe("(ccl eq 'poor' or ccl eq 'low') and timestamp gte 1797033600 and timestamp lt 1797120000");
   });
-  it("laisse l'état des postes et les autres endpoints tels quels", () => {
-    expect(withPeriod("events/datasearch/clientstatus", "", from, to)).toBeUndefined();
+  it("état des postes : postes vus depuis le début de la journée, sans borne de fin", () => {
+    expect(withPeriod("events/datasearch/clientstatus", "", from, to)).toBe("last_event_timestamp gte 1797033600");
+  });
+  it("laisse les autres endpoints tels quels", () => {
     expect(withPeriod("infrastructure/publishers", "x eq 1", from, to)).toBe("x eq 1");
   });
 });

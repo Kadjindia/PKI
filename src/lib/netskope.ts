@@ -208,7 +208,7 @@ export function share(top: TopEntry[] | null, pattern: RegExp): number | null {
   if (!top) return null;
   const total = top.reduce((s, t) => s + t.value, 0);
   if (total === 0) return null;
-  return Math.round((top.filter((t) => pattern.test(t.label)).reduce((s, t) => s + t.value, 0) / total) * 100);
+  return Math.round((top.filter((t) => pattern.test(t.label)).reduce((s, t) => s + t.value, 0) / total) * 1000) / 10;
 }
 
 /** Taux d'abandon (en %) après avertissement : 1 − (proceed + bypass) / useralert. */
@@ -225,11 +225,13 @@ const LABELS: Record<string, Record<string, string>> = {
   app: { "": "Application non identifiée" },
   ccl: { poor: "Faible", low: "Bas", medium: "Moyen", high: "Élevé", excellent: "Excellent", unknown: "Inconnu", "": "Non évalué" },
   user_status: { "1": "Actif", "0": "Inactif", "": "Inconnu" },
+  // Statut du client Netskope (dernier événement du poste) : 0 = activé, 1 = désactivé
+  "last_seen_device_event.status": { "0": "Activé", "1": "Désactivé", "": "Inconnu" },
   action: { useralert: "Avertis", proceed: "Ont poursuivi", bypass: "Ont contourné (justification)", block: "Bloqué", allow: "Autorisé", alert: "Alerte", "": "Sans action" },
   status: { new: "Nouveau (non traité)" },
   alert_type: { malsite: "Site malveillant", malware: "Logiciel malveillant", ips: "Intrusion (IPS)", "compromised credential": "Identifiant compromis", dlp: "DLP", uba: "Comportement anormal" },
   managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
-  device_classification: { managed: "Géré", unmanaged: "Non géré", "": "Non classé" },
+  device_classification: { managed: "Géré", unmanaged: "Non géré", "not configured": "Non configuré", "": "Non classé" },
   dlp_incident_severity: { critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse", info: "Information", informational: "Information", "": "Non renseignée" },
 };
 
@@ -299,7 +301,7 @@ export const ACTION_NOTE = "Une action est une opération enregistrée par Netsk
 
 /** Indicateurs de synthèse pour la direction : chacun tiré d'une requête du catalogue. */
 export const COMEX = [
-  { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^1$/, target: "> 98 %", goodWhenUp: true },
+  { key: "clients_status", title: "Postes protégés", hint: "Part des postes dont le client Netskope est actif", kind: "share" as const, pattern: /^0$/, target: "> 98 %", goodWhenUp: true },
   { key: "shadow_risky_volume", title: "Shadow IT à risque", hint: "Volume envoyé vers des applications à confiance faible", kind: "value" as const, target: "En baisse", goodWhenUp: false },
   { key: "managed_apps_share", title: "Applications gérées", hint: "Part de l'activité cloud via les instances de l'entreprise", kind: "share" as const, pattern: /^(true|yes|1|managed)$/i, target: "En hausse", goodWhenUp: true },
   { key: "compromised_credentials", title: "Identifiants compromis", hint: "Comptes dont les identifiants ont fuité (mot de passe à réinitialiser)", kind: "value" as const, target: "0 non traité", goodWhenUp: false },
@@ -392,7 +394,7 @@ export const HERO: Record<NsAxis, { main: string; side?: string }> = {
 
 /** Répartitions affichées en barre 100 % : motif de la part « bonne », affichée en premier. */
 export const STACKS: Record<string, RegExp> = {
-  clients_status: /^1$/,
+  clients_status: /^0$/,
   managed_apps_share: /^(true|yes|1|managed)$/i,
   unmanaged_devices: /^managed/i,
 };
@@ -497,7 +499,7 @@ export function attentionPoints(cards: { def: ComexDef; shown: string; status: S
 // ---------------------------------------------------------------------------
 
 export const COMEX_HELP: Record<string, string> = {
-  clients_status: "Part des postes dont le client Netskope est actif, d'après l'état des clients remonté par Netskope (dernier jour de la période). Un poste sans client actif échappe au filtrage web et cloud. Cible : plus de 98 %.",
+  clients_status: "Part des postes dont le client Netskope est activé, parmi les postes vus par Netskope le dernier jour de la période (comme « Last 1 day » dans la console). Un poste dont le client est désactivé échappe au filtrage web et cloud. Cible : plus de 98 %.",
   shadow_risky_volume: "Volume de données envoyé vers des applications cloud que Netskope note « faible » ou « bas » en confiance (indice CCI inférieur à 50). Ces services n'offrent pas de garanties suffisantes sur les données confiées : à faire baisser.",
   managed_apps_share: "Part de l'activité cloud qui passe par les instances de l'entreprise (par exemple le tenant Microsoft 365 de l'entreprise plutôt qu'un compte personnel). À ne pas confondre avec les applications approuvées du catalogue Netskope. Plus elle est haute, moins les données partent vers des comptes non maîtrisés.",
   compromised_credentials: "Comptes de l'entreprise dont l'identifiant et le mot de passe ont été vus dans une fuite publique (alertes « identifiant compromis » de Netskope). Chaque cas demande une réinitialisation du mot de passe. Cible : aucun non traité.",
@@ -518,7 +520,7 @@ export const QUERY_HELP: Record<string, string> = {
   genai_users: "Nombre d'actions dans des outils d'IA générative, chaque jour et par outil (une action = une connexion, une question posée, un fichier envoyé…). Il montre quels outils sont réellement utilisés, pour orienter vers ceux qui sont validés.",
   genai_dlp: "Envois de données sensibles détectés vers des outils d'IA générative, par outil. Chaque cas est une donnée de l'entreprise potentiellement réutilisée par un service externe.",
   coaching_decisions: "Réactions des utilisateurs aux messages d'avertissement Netskope : renoncer, poursuivre quand même, ou contourner avec une justification. Le graphique jour par jour montre le taux d'abandon.",
-  clients_status: "Postes selon l'état du client Netskope (actif, inactif, inconnu), et part de postes protégés chaque jour. Les postes inactifs ou inconnus sont à faire vérifier par l'équipe poste de travail.",
+  clients_status: "Postes vus par Netskope selon l'état de leur client (activé ou désactivé), et part de postes protégés chaque jour. Les postes au client désactivé sont à faire vérifier par l'équipe poste de travail.",
   unmanaged_devices: "Activité cloud selon que l'appareil est géré par l'entreprise ou non. Une part importante d'appareils non gérés signifie des données de l'entreprise sur des équipements non maîtrisés.",
 };
 
@@ -538,9 +540,9 @@ export const VISUAL_HELP: Record<string, string> = {
   coaching_warned: "Messages d'avertissement Netskope vus par les utilisateurs sur la période, par exemple avant un envoi vers une application à risque.",
   coaching_gauge: "Taux d'abandon de la période sur une jauge de 0 à 100 %. Le trait marque le taux de la période précédente.",
   coaching_daily: "Taux d'abandon de chaque jour. Le pointillé rappelle le taux de la période précédente : une baisse durable signale des messages moins efficaces.",
-  clients_without: "Postes dont le client Netskope est inactif ou dans un état inconnu au dernier jour de la période. Ils échappent au filtrage : à faire vérifier par l'équipe poste de travail.",
-  clients_ring: "Répartition des postes selon l'état du client Netskope : actif, inactif ou inconnu. Le trait sur l'anneau marque la cible de 98 % de postes actifs.",
-  clients_daily: "Part des postes dont le client Netskope est actif, jour par jour. Le pointillé marque la cible de 98 %.",
+  clients_without: "Postes vus le dernier jour de la période dont le client Netskope est désactivé. Ils échappent au filtrage : à faire vérifier par l'équipe poste de travail.",
+  clients_ring: "Répartition des postes vus le dernier jour de la période selon l'état du client Netskope : activé ou désactivé. Le trait sur l'anneau marque la cible de 98 % de postes au client activé.",
+  clients_daily: "Part des postes vus chaque jour dont le client Netskope est activé. Le pointillé marque la cible de 98 %.",
 };
 
 export const DOMAIN_HELP = "Chiffres de la période par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";

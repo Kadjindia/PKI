@@ -891,7 +891,7 @@ function DlpTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: `alertes sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: VISUAL_HELP.dlp_count },
-        { label: "Part bloquée", value: blocked === null ? "—" : `${blocked} %`, sub: "envois arrêtés par Netskope", help: "Part des alertes DLP dont l'envoi a été bloqué. Le reste a seulement été signalé ou a fait l'objet d'un avertissement." },
+        { label: "Part bloquée", value: blocked === null ? "—" : pctText(blocked), sub: "envois arrêtés par Netskope", help: "Part des alertes DLP dont l'envoi a été bloqué. Le reste a seulement été signalé ou a fait l'objet d'un avertissement." },
         { label: "Incidents graves", value: grave === null ? "—" : formatValue(grave), sub: "incidents de sévérité haute ou critique", help: VISUAL_HELP.dlp_grave },
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
@@ -978,16 +978,19 @@ function HygieneTheme(d: ThemeData) {
   const protectedPct = now ? share(now.top, STACKS.clients_status) : null;
   const without = now?.top ? now.top.filter((t) => !STACKS.clients_status.test(t.label)).reduce((s, t) => s + t.value, 0) : null;
   const devices = nowOf(d, "unmanaged_devices");
+  // Non géré au sens strict, comme la gaufre ; les actions non classées sont signalées à part
+  const unmanagedPct = devices ? share(devices.top, /^unmanaged$/i) : null;
   const managedPct = devices ? share(devices.top, STACKS.unmanaged_devices) : null;
+  const unclassifiedPct = unmanagedPct === null || managedPct === null ? null : Math.round((100 - managedPct - unmanagedPct) * 10) / 10;
   const days = q && d.scope.domain === "all"
     ? dailySeries(q, d.results, d.period).flatMap((x) => { const v = share(x.top, STACKS.clients_status); return v === null ? [] : [{ day: x.day, value: v }]; })
     : [];
   return (
     <>
       <StatBand items={[
-        { label: "Postes protégés", value: protectedPct === null ? "—" : `${protectedPct} %`, sub: now ? `sur ${formatValue(now.value)} postes` : undefined, help: COMEX_HELP.clients_status },
-        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes inactifs ou à l'état inconnu", help: VISUAL_HELP.clients_without },
-        { label: "Activité depuis des appareils non gérés", value: managedPct === null ? "—" : `${Math.round((100 - managedPct) * 10) / 10} %`, sub: "des actions cloud viennent d'un appareil non géré", help: `${QUERY_HELP.unmanaged_devices} ${ACTION_NOTE}` },
+        { label: "Postes protégés", value: protectedPct === null ? "—" : pctText(protectedPct), sub: now ? `sur ${formatValue(now.value)} postes` : undefined, help: COMEX_HELP.clients_status },
+        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes dont le client Netskope est désactivé", help: VISUAL_HELP.clients_without },
+        { label: "Activité depuis des appareils non gérés", value: unmanagedPct === null ? "—" : pctText(unmanagedPct), sub: `des actions cloud viennent d'un appareil non géré${unclassifiedPct ? ` · ${pctText(unclassifiedPct)} sans classement` : ""}`, help: `${QUERY_HELP.unmanaged_devices} ${ACTION_NOTE}` },
       ]} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Couverture des postes" help={VISUAL_HELP.clients_ring} sub="Le trait marque la cible de 98 %">
