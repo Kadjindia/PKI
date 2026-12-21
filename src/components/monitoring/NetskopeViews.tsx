@@ -13,7 +13,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Info, Minus, Users } from "l
 import { Card, CardContent } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, treemapItems, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
+  ATTENTION_HELP, COMEX, COMEX_HELP, DOMAIN_HELP, VISUAL_HELP, OTHERS, QUERY_HELP, STACKS, UNMATCHED, ACTION_NOTE, treemapItems, COUNT_NOUN, formatCompact, dailyBreakdown, severityRank, share, trend, waffle,
   abandonRate, attentionPoints, comexStatus, comexValue, dailySeries, displayLabel, domainIndicator, domainList, domainUsers,
   evolutionText, formOf, formatValue, heroValue, indicator, monthFigure, namesOf, newLabels, perHundred, periodBuckets, periodLabel, previousPeriod,
   type ComexDef, type DomainData, type Indicator, type NsPeriod, type Level, type NsAxis, type NsQuery, type NsResult, type Status, type TopEntry,
@@ -66,7 +66,6 @@ export function Help({ text, title }: { readonly text: string | undefined; reado
         </button>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-xs leading-relaxed">
-        <p className="font-semibold mb-1">{title}</p>
         <p>{text}</p>
       </TooltipContent>
     </Tooltip>
@@ -121,7 +120,7 @@ function HistoryColumns({ points, format, title }: {
         <BarChart data={data} margin={{ top: 16, right: 0, left: 0, bottom: 0 }} barCategoryGap={data.length > 12 ? 1 : 3} maxBarSize={28}>
           <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={6} />
           <YAxis hide domain={[0, "auto"]} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_l, items) => items?.[0]?.payload?.tip ?? ""} formatter={(v, _n, item) => [`${format(Number(v))}${item?.payload?.partial ? " (incomplet)" : ""}`, title]} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(_l, items) => items?.[0]?.payload?.tip ?? ""} separator="" formatter={(v, _n, item) => [`${format(Number(v))}${item?.payload?.partial ? " (incomplet)" : ""}`, ""]} />
           <Bar dataKey="value" radius={[3, 3, 0, 0]} isAnimationActive={false}>
             {data.map((d) => <Cell key={d.tip} fill={d.last ? "var(--viz-strong)" : "var(--viz-1)"} fillOpacity={d.partial ? 0.4 : 1} />)}
             {/* Dernière valeur écrite au-dessus des colonnes, alignée à droite, sans chevaucher les barres */}
@@ -455,7 +454,7 @@ function DailyArea({ points, format, title, className = "h-56" }: { readonly poi
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={12} />
           <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => (Number(v) === 0 ? "0" : format(Number(v)))} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} separator="" formatter={(v) => [format(Number(v)), ""]} />
           <Area type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2} fill="url(#ns-area)" dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
           {peak && <ReferenceDot x={peak.day} y={peak.value} r={4} fill="var(--viz-strong)" stroke="hsl(var(--card))" label={(props: { viewBox?: { x?: number; y?: number; width?: number } }) => {
             // Près d'un bord, le libellé s'aligne vers l'intérieur pour ne pas sortir du graphique.
@@ -738,7 +737,7 @@ function RateLine({ points, reference, title, format = pctText }: { readonly poi
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="day" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: "hsl(var(--border))" }} tickFormatter={(d) => String(Number(String(d).slice(8, 10)))} minTickGap={8} />
           <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} domain={[(min: number) => Math.max(0, Math.floor(min - 1)), (max: number) => Math.min(100, Math.ceil(max + 1))]} tickFormatter={(v) => pctText(Math.round(Number(v) * 10) / 10)} />
-          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} formatter={(v) => [format(Number(v)), title]} />
+          <RechartsTooltip {...TOOLTIP_STYLE} labelFormatter={(d) => formatDay(String(d))} separator="" formatter={(v) => [format(Number(v)), ""]} />
           {reference && <ReferenceLine y={reference.value} ifOverflow="extendDomain" stroke="hsl(var(--muted-foreground))" strokeDasharray="5 4" />}
           <Line type="monotone" dataKey="value" stroke="var(--viz-1)" strokeWidth={2.5} dot={{ r: 3, fill: "var(--viz-1)" }} activeDot={{ r: 6 }} isAnimationActive={false} />
         </LineChart>
@@ -851,14 +850,14 @@ function ShadowTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Volume vers des applications à risque", value: volNow ? formatValue(volNow.value, vol?.display.unit) : "—", sub: t === null ? undefined : `${t > 0 ? "+" : ""}${t} % vs période précédente`, help: COMEX_HELP.shadow_risky_volume },
-        { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(namesOf(appsNow)?.length ?? 0) : "—", sub: "confiance faible ou basse", help: QUERY_HELP.shadow_risky_apps },
+        { label: "Applications à risque utilisées", value: appsNow?.top ? formatValue(namesOf(appsNow)?.length ?? 0) : "—", sub: "confiance faible ou basse", help: VISUAL_HELP.shadow_apps_count },
         { label: "Nouvelles sur la période", value: appsNow ? formatValue(fresh.length) : "—", sub: fresh.length ? fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? "…" : "") : "aucune nouvelle application", help: "Applications à risque qui n'apparaissaient pas sur la période précédente : chacune mérite une décision (bloquer, encadrer ou remplacer)." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Volume envoyé jour par jour" help={QUERY_HELP.shadow_risky_volume} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
+        <Panel title="Volume envoyé jour par jour" help={VISUAL_HELP.shadow_daily} sub="Volume envoyé chaque jour vers des applications à confiance faible ou basse">
           {days.length > 1 ? <DailyArea points={days} format={(n) => formatValue(n, vol?.display.unit)} title="Volume à risque" className="h-[220px] sm:h-[250px]" /> : noDaily(d.scope.domain)}
         </Panel>
-        <Panel title="Où partent les données" help={QUERY_HELP.shadow_risky_apps} sub="Volume reçu sur la période par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
+        <Panel title="Où partent les données" help={VISUAL_HELP.shadow_treemap} sub="Volume reçu sur la période par application à risque (taille du pavé). Cliquez sur « Autres » pour le détail.">
           {appsNow?.top?.length ? <AppTreemap top={appsNow.top} unit={apps?.display.unit} fresh={new Set(fresh)} count={namesOf(appsNow)?.length} /> : <p className="text-sm text-muted-foreground">Aucune donnée sur la période.</p>}
         </Panel>
       </div>
@@ -866,7 +865,7 @@ function ShadowTheme(d: ThemeData) {
         <Panel title="Menaces bloquées" help={QUERY_HELP.threats_blocked} sub="Nombre de menaces bloquées, par type">
           {threats?.top?.length ? <Donut top={threats.top} field={d.q("threats_blocked")?.display.label} noun={COUNT_NOUN.threats_blocked} /> : <p className="text-sm text-muted-foreground">Aucune menace sur la période.</p>}
         </Panel>
-        <Panel title="Identifiants compromis" help={QUERY_HELP.compromised_credentials} sub="Nombre d'alertes par application : comptes à réinitialiser">
+        <Panel title="Identifiants compromis" help={VISUAL_HELP.credentials_tiles} sub="Nombre d'alertes par application : comptes à réinitialiser">
           <Tiles top={creds?.top ?? []} />
         </Panel>
         <Panel title="Comportements anormaux (UBA)" help={QUERY_HELP.uba_alerts} sub="Nombre d'alertes, par type de comportement">
@@ -891,21 +890,21 @@ function DlpTheme(d: ThemeData) {
   return (
     <>
       <StatBand items={[
-        { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: `alertes sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: QUERY_HELP.dlp_alerts },
+        { label: "Alertes DLP", value: now ? formatValue(now.value) : "—", sub: `alertes sur la période${t === null ? "" : ` · ${t > 0 ? "+" : ""}${t} % vs période précédente`}`, help: VISUAL_HELP.dlp_count },
         { label: "Part bloquée", value: blocked === null ? "—" : `${blocked} %`, sub: "envois arrêtés par Netskope", help: "Part des alertes DLP dont l'envoi a été bloqué. Le reste a seulement été signalé ou a fait l'objet d'un avertissement." },
-        { label: "Incidents graves", value: grave === null ? "—" : formatValue(grave), sub: "incidents de sévérité haute ou critique", help: QUERY_HELP.dlp_incident_severity },
+        { label: "Incidents graves", value: grave === null ? "—" : formatValue(grave), sub: "incidents de sévérité haute ou critique", help: VISUAL_HELP.dlp_grave },
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
-        <Panel className="lg:col-span-3" title="Alertes jour par jour, selon l'action" help={QUERY_HELP.dlp_alerts} sub="Nombre d'alertes DLP par jour : bloquées, alerte seule ou utilisateur averti">
+        <Panel className="lg:col-span-3" title="Alertes jour par jour, selon l'action" help={VISUAL_HELP.dlp_daily} sub="Nombre d'alertes DLP par jour : bloquées, alerte seule ou utilisateur averti">
           {breakdown && breakdown.days.length > 1
             ? <StackedDays series={breakdown.series} days={breakdown.days} field={alerts?.display.label} title="Alertes DLP" noun="alertes DLP" />
             : now?.top?.length ? <Donut top={now.top} field={alerts?.display.label} noun={COUNT_NOUN.dlp_alerts} /> : <p className="text-sm text-muted-foreground">Aucune alerte DLP sur la période.</p>}
         </Panel>
-        <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={QUERY_HELP.dlp_by_app} sub="Nombre d'alertes DLP par application">
+        <Panel className="lg:col-span-2" title="Par où les données tentent de sortir" help={VISUAL_HELP.dlp_apps} sub="Nombre d'alertes DLP par application">
           {byApp?.top?.length ? <RankBars top={byApp.top} field={d.q("dlp_by_app")?.display.label} limit={6} title="Applications par lesquelles des données tentent de sortir" /> : <p className="text-sm text-muted-foreground">Aucune alerte sur la période.</p>}
         </Panel>
       </div>
-      <Panel title="Incidents DLP par sévérité" help={QUERY_HELP.dlp_incident_severity} sub="Nombre d'incidents, du plus grave (foncé) au moins grave (clair)">
+      <Panel title="Incidents DLP par sévérité" help={VISUAL_HELP.dlp_severity} sub="Nombre d'incidents, du plus grave (foncé) au moins grave (clair)">
         <SeverityStrip top={sev?.top ?? []} field={d.q("dlp_incident_severity")?.display.label} />
       </Panel>
     </>
@@ -927,10 +926,10 @@ function GenaiTheme(d: ThemeData) {
         { label: "Envois de données sensibles", value: sensitive ? formatValue(sensitive.value) : "—", sub: "alertes DLP vers des outils d'IA", help: QUERY_HELP.genai_dlp },
       ]} />
       <div className="grid gap-4 lg:grid-cols-5">
-        <Panel className="lg:col-span-3" title="Actions par jour dans les principaux outils" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="Nombre d'actions par jour : les trois outils les plus utilisés de la pois, les autres regroupés">
+        <Panel className="lg:col-span-3" title="Actions par jour dans les principaux outils" help={VISUAL_HELP.genai_daily} sub="Nombre d'actions par jour : les trois outils les plus utilisés de la période, les autres regroupés">
           {breakdown && breakdown.days.length > 1 ? <DailyLines series={breakdown.series} days={breakdown.days} field={users?.display.label} title="Actions IA" noun="actions" /> : noDaily(d.scope.domain)}
         </Panel>
-        <Panel className="lg:col-span-2" title="Part de chaque outil" help={`${QUERY_HELP.genai_users} ${ACTION_NOTE}`} sub="En nombre d'actions sur la période">
+        <Panel className="lg:col-span-2" title="Part de chaque outil" help={VISUAL_HELP.genai_share} sub="En nombre d'actions sur la période">
           {now?.top?.length ? <Donut top={now.top} field={users?.display.label} noun={COUNT_NOUN.genai_users} /> : <p className="text-sm text-muted-foreground">Aucune activité sur la période.</p>}
         </Panel>
       </div>
@@ -955,18 +954,18 @@ function CoachingTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Taux d'abandon", value: rate === null ? "—" : ratePct(rate), sub: prevRate === null ? undefined : `période précédente : ${ratePct(prevRate)}`, help: COMEX_HELP.coaching_decisions },
-        { label: "Avertissements affichés", value: fig.now ? formatValue(get("useralert")) : "—", sub: "messages d'avertissement vus par les utilisateurs", help: QUERY_HELP.coaching_decisions },
+        { label: "Avertissements affichés", value: fig.now ? formatValue(get("useralert")) : "—", sub: "messages d'avertissement vus par les utilisateurs", help: VISUAL_HELP.coaching_warned },
         { label: "Contournements", value: fig.now ? formatValue(get("bypass")) : "—", sub: "avertissements passés outre avec une justification", help: "Avertissements après lesquels l'utilisateur a poursuivi en donnant une justification. Un nombre élevé peut signaler une règle mal comprise ou trop contraignante." },
       ]} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Efficacité des avertissements" help={COMEX_HELP.coaching_decisions} sub="Part des avertissements après lesquels l'utilisateur renonce">
+        <Panel title="Efficacité des avertissements" help={VISUAL_HELP.coaching_gauge} sub="Part des avertissements après lesquels l'utilisateur renonce">
           {rate === null ? <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p> : <Gauge value={rate} marker={prevRate} markerLabel={prevRate === null ? "pas de période précédente" : `repère : période précédente (${ratePct(prevRate)})`} />}
         </Panel>
         <Panel title="Ce que font les utilisateurs avertis" help={QUERY_HELP.coaching_decisions} sub="Nombre d'avertissements, puis ce qui a suivi">
           {fig.now?.top?.length ? <Funnel top={fig.now.top} /> : <p className="text-sm text-muted-foreground">Aucun avertissement sur la période.</p>}
         </Panel>
       </div>
-      <Panel title="Taux d'abandon jour par jour" help={COMEX_HELP.coaching_decisions} sub={prevRate !== null ? `Le pointillé rappelle le taux de la période précédente (${ratePct(prevRate)})` : undefined}>
+      <Panel title="Taux d'abandon jour par jour" help={VISUAL_HELP.coaching_daily} sub={prevRate !== null ? `Le pointillé rappelle le taux de la période précédente (${ratePct(prevRate)})` : undefined}>
         {days.length > 1 ? <RateLine points={days} reference={prevRate === null ? null : { value: prevRate, label: "période précédente" }} title="Taux d'abandon" format={ratePct} /> : noDaily(d.scope.domain)}
       </Panel>
     </>
@@ -987,11 +986,11 @@ function HygieneTheme(d: ThemeData) {
     <>
       <StatBand items={[
         { label: "Postes protégés", value: protectedPct === null ? "—" : `${protectedPct} %`, sub: now ? `sur ${formatValue(now.value)} postes` : undefined, help: COMEX_HELP.clients_status },
-        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes inactifs ou à l'état inconnu", help: QUERY_HELP.clients_status },
+        { label: "Postes sans client actif", value: without === null ? "—" : formatValue(without), sub: "postes inactifs ou à l'état inconnu", help: VISUAL_HELP.clients_without },
         { label: "Activité depuis des appareils non gérés", value: managedPct === null ? "—" : `${Math.round((100 - managedPct) * 10) / 10} %`, sub: "des actions cloud viennent d'un appareil non géré", help: `${QUERY_HELP.unmanaged_devices} ${ACTION_NOTE}` },
       ]} />
       <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Couverture des postes" help={COMEX_HELP.clients_status} sub="Le trait marque la cible de 98 %">
+        <Panel title="Couverture des postes" help={VISUAL_HELP.clients_ring} sub="Le trait marque la cible de 98 %">
           {protectedPct === null ? <p className="text-sm text-muted-foreground">Pas de données sur la période (droit Client Status à vérifier).</p> : (
             <div className="space-y-3">
               <TargetRing value={protectedPct} target={98} />
@@ -1003,7 +1002,7 @@ function HygieneTheme(d: ThemeData) {
         <Panel title="Appareils utilisés" help={QUERY_HELP.unmanaged_devices} sub="Une case = 1 % des actions cloud de la période">
           {devices?.top?.length ? <Waffle top={devices.top} pattern={STACKS.unmanaged_devices} field={d.q("unmanaged_devices")?.display.label} /> : <p className="text-sm text-muted-foreground">Pas de données sur la période.</p>}
         </Panel>
-        <Panel title="Postes protégés jour par jour" help={QUERY_HELP.clients_status} sub="Le pointillé marque la cible (98 %)">
+        <Panel title="Postes protégés jour par jour" help={VISUAL_HELP.clients_daily} sub="Le pointillé marque la cible (98 %)">
           {days.length > 1 ? <RateLine points={days} reference={{ value: 98, label: "cible 98 %" }} title="Postes protégés" /> : noDaily(d.scope.domain)}
         </Panel>
       </div>

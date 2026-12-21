@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { treemapItems, newLabels, namesOf, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, dataCoverage, indicator, monthFigure, nsPeriod, periodBuckets, periodDays, periodLabel, previousPeriod, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
+import { treemapItems, newLabels, namesOf, formatCompact, COUNT_NOUN, dailyBreakdown, waffle, severityRank, COMEX, COMEX_HELP, QUERY_HELP, VISUAL_HELP, attentionPoints, comexStatus, evolutionText, heroValue, abandonRate, dailySeries, displayLabel, flattenRow, dataCoverage, indicator, monthFigure, nsPeriod, periodBuckets, periodDays, periodLabel, previousPeriod, previousMonth, rowValue, share, trend, formatBytes, type NsQuery, type NsResult } from "@/lib/netskope";
 
 const day = (key: string, d: string, rows: Record<string, unknown>[], status: "done" | "error" = "done"): NsResult => ({
   query_key: key, period: "day", period_start: d, status, http_status: status === "done" ? 200 : 403,
@@ -223,6 +223,7 @@ describe("écran par thèmes", () => {
   it("a un texte d'aide pour chaque indicateur", () => {
     for (const c of COMEX) expect(COMEX_HELP[c.key]).toBeTruthy();
     for (const k of ["shadow_risky_volume", "shadow_risky_apps", "threats_blocked", "compromised_credentials", "managed_apps_share", "uba_alerts", "dlp_alerts", "dlp_by_app", "dlp_incident_severity", "genai_users", "genai_dlp", "coaching_decisions", "clients_status", "unmanaged_devices"]) expect(QUERY_HELP[k]).toBeTruthy();
+    for (const t of Object.values(VISUAL_HELP)) expect(t.length).toBeGreaterThan(40);
   });
 });
 

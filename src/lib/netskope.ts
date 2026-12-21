@@ -522,6 +522,27 @@ export const QUERY_HELP: Record<string, string> = {
   unmanaged_devices: "Activité cloud selon que l'appareil est géré par l'entreprise ou non. Une part importante d'appareils non gérés signifie des données de l'entreprise sur des équipements non maîtrisés.",
 };
 
+/** Infobulle de chaque visuel des onglets, quand le texte de l'indicateur ne le décrit pas exactement. */
+export const VISUAL_HELP: Record<string, string> = {
+  shadow_apps_count: "Nombre d'applications différentes à confiance faible ou basse (indice CCI inférieur à 50) qui ont reçu des données sur la période.",
+  shadow_daily: "Données envoyées chaque jour vers des applications à confiance faible ou basse. Le point « pic » marque le jour le plus haut : un pic isolé signale souvent un envoi massif ponctuel, à rapprocher des applications ci-contre.",
+  shadow_treemap: "Chaque pavé est une application à risque, de taille proportionnelle au volume reçu sur la période. Les plus petites sont regroupées dans « Autres » ; « NOUVELLE » signale une application absente de la période précédente.",
+  credentials_tiles: "Alertes « identifiant compromis » par application concernée. Chaque compte touché doit voir son mot de passe réinitialisé et son authentification forte vérifiée.",
+  dlp_count: "Alertes de prévention des fuites de données (DLP) sur la période : chaque fois qu'une donnée sensible a été détectée dans un envoi.",
+  dlp_grave: "Incidents DLP de sévérité critique ou haute sur la période : ce sont les premiers à traiter.",
+  dlp_daily: "Alertes DLP de chaque jour, selon ce que Netskope a fait : bloqué, alerte seule ou utilisateur averti. Une hausse des alertes non bloquées peut justifier de durcir une règle.",
+  dlp_apps: "Applications par lesquelles des données sensibles ont tenté de sortir, avec leur nombre d'alertes DLP. « Application non identifiée » regroupe les alertes pour lesquelles Netskope n'a pas reconnu d'application.",
+  dlp_severity: "Incidents DLP de la période par sévérité, de critique à basse. Les critiques et hauts sont à traiter en premier.",
+  genai_daily: `Actions de chaque jour dans les trois outils d'IA les plus utilisés de la période, les autres regroupés dans « Autres ». ${ACTION_NOTE}`,
+  genai_share: `Répartition des actions de la période entre les outils d'IA générative. ${ACTION_NOTE}`,
+  coaching_warned: "Messages d'avertissement Netskope vus par les utilisateurs sur la période, par exemple avant un envoi vers une application à risque.",
+  coaching_gauge: "Taux d'abandon de la période sur une jauge de 0 à 100 %. Le trait marque le taux de la période précédente.",
+  coaching_daily: "Taux d'abandon de chaque jour. Le pointillé rappelle le taux de la période précédente : une baisse durable signale des messages moins efficaces.",
+  clients_without: "Postes dont le client Netskope est inactif ou dans un état inconnu au dernier jour de la période. Ils échappent au filtrage : à faire vérifier par l'équipe poste de travail.",
+  clients_ring: "Répartition des postes selon l'état du client Netskope : actif, inactif ou inconnu. Le trait sur l'anneau marque la cible de 98 % de postes actifs.",
+  clients_daily: "Part des postes dont le client Netskope est actif, jour par jour. Le pointillé marque la cible de 98 %.",
+};
+
 export const DOMAIN_HELP = "Chiffres de la période par domaine de la base RH, rapportés à 100 utilisateurs actifs quand c'est indiqué, pour comparer des domaines de tailles différentes. Dans chaque colonne, plus la case est foncée, plus le domaine est exposé. Cliquez sur un domaine pour afficher tout l'écran sur ce périmètre.";
 export const ATTENTION_HELP = "Sélection automatique : cartes de synthèse sous leur cible ou qui évoluent dans le mauvais sens (au moins 20 % pour un volume), nouvelles applications à risque, puis les bonnes tendances.";
 
