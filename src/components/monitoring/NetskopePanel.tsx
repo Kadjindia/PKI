@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
-import { Calendar, Cloud, Copy, Info, Loader2, Play, Stethoscope, Upload } from "lucide-react";
+import { Calendar, Cloud, Info, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAccess } from "@/hooks/useAccess";
@@ -9,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AXES, THEMES, dataCoverage, domainList, nsPeriod, periodDays, periodLabel, type DomainData, type NsPeriod, type NsQuery, type NsResult, type TimePrefix, type TimeUnit } from "@/lib/netskope";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -85,106 +83,6 @@ function PeriodNotice({ period, coverage }: { readonly period: NsPeriod; readonl
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Diagnostic (RSSI, ?diag=1)
-// ---------------------------------------------------------------------------
-
-interface ProbeResult { key: string; status: number; results: number; fields: string[]; error: string | null }
-interface DiagResult { tenant: string; at: string; probes: ProbeResult[] }
-
-const verdict = (p: ProbeResult) => {
-  if (p.status === 0) return { text: "Injoignable", tone: "text-rose-600" };
-  if (p.status === 401 || p.status === 403) return { text: "Droit manquant", tone: "text-amber-600" };
-  if (p.status === 404) return { text: "Inexistant", tone: "text-muted-foreground" };
-  if (p.status >= 200 && p.status < 300) return { text: p.results > 0 ? "OK" : "OK, vide", tone: "text-emerald-600" };
-  return { text: `Erreur ${p.status}`, tone: "text-rose-600" };
-};
-
-const diagText = (d: DiagResult) => [
-  `Diagnostic Netskope ${d.at}`,
-  ...d.probes.map((p) => `${p.key} | ${p.status} | ${verdict(p).text} | ${p.fields.join(", ")}${p.error ? ` | ${p.error}` : ""}`),
-].join("\n");
-
-async function copyText(text: string) {
-  await navigator.clipboard.writeText(text);
-  toast.success("Copié");
-}
-
-function NetskopeDiagnostic({ queries }: { readonly queries: NsQuery[] }) {
-  const [result, setResult] = useState<DiagResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [tryKey, setTryKey] = useState("");
-  const [hours, setHours] = useState("24");
-  const [tryResult, setTryResult] = useState<unknown>(null);
-  const [trying, setTrying] = useState(false);
-
-  const run = async () => {
-    setRunning(true);
-    try { setResult(await callProxy<DiagResult>({ action: "diag" })); } catch (e) { toast.error((e as Error).message); }
-    setRunning(false);
-  };
-  const runTry = async () => {
-    if (!tryKey) return;
-    setTrying(true);
-    try { setTryResult(await callProxy({ action: "try", key: tryKey, hours: Number(hours) })); } catch (e) { toast.error((e as Error).message); }
-    setTrying(false);
-  };
-
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
-        <CardTitle className="text-base flex items-center gap-2"><Stethoscope className="w-4 h-4" /> Diagnostic de l'accès Netskope</CardTitle>
-        <div className="flex gap-2">
-          {result && <Button type="button" variant="outline" size="sm" onClick={() => copyText(diagText(result))}><Copy className="w-4 h-4 mr-2" /> Copier</Button>}
-          <Button type="button" size="sm" onClick={run} disabled={running}>{running && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Tester l'accès</Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">Lecture seule. Le test d'accès n'affiche que les noms des champs, jamais leurs valeurs.</p>
-        {result && (
-          <Table>
-            <TableHeader><TableRow><TableHead>Test</TableHead><TableHead>Résultat</TableHead><TableHead>Champs disponibles</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {result.probes.map((p) => {
-                const v = verdict(p);
-                return (
-                  <TableRow key={p.key}>
-                    <TableCell className="font-mono text-xs whitespace-nowrap">{p.key}</TableCell>
-                    <TableCell className={`text-sm font-medium whitespace-nowrap ${v.tone}`}>{v.text} <span className="text-muted-foreground font-normal">({p.status})</span></TableCell>
-                    <TableCell className="text-xs text-muted-foreground break-all">{p.fields.join(", ") || p.error || "—"}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-
-        <div className="border-t border-border pt-4 space-y-3">
-          <p className="text-sm font-semibold">Essayer une requête du catalogue</p>
-          <p className="text-xs text-muted-foreground">Exécute la requête telle qu'elle est réglée dans la table netskope_queries, sans rien enregistrer. Le résultat peut contenir des valeurs : il ne s'affiche qu'ici.</p>
-          <div className="flex flex-wrap gap-2 items-center">
-            <Select value={tryKey} onValueChange={setTryKey}>
-              <SelectTrigger className="w-72" aria-label="Requête à essayer"><SelectValue placeholder="Requête…" /></SelectTrigger>
-              <SelectContent>{queries.map((q) => <SelectItem key={q.key} value={q.key}>{q.key}</SelectItem>)}</SelectContent>
-            </Select>
-            <Input className="w-24" type="number" min={1} max={744} value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Heures" />
-            <span className="text-xs text-muted-foreground">heures</span>
-            <Button type="button" size="sm" variant="outline" onClick={runTry} disabled={!tryKey || trying}>
-              {trying ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Play className="w-4 h-4 mr-2" />}Essayer
-            </Button>
-            {tryResult !== null && <Button type="button" size="sm" variant="ghost" onClick={() => copyText(JSON.stringify(tryResult, null, 2))}><Copy className="w-4 h-4 mr-2" />Copier</Button>}
-          </div>
-          {tryResult !== null && <pre className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(tryResult, null, 2)}</pre>}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Comparaison des domaines
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Référentiel RH (RSSI) : e-mail -> domaine, envoyé sous forme d'empreintes
@@ -307,8 +205,6 @@ interface History { queries: NsQuery[]; results: NsResult[] }
 
 export default function NetskopePanel() {
   const { role } = useAccess();
-  const [params] = useSearchParams();
-  const showDiag = role === "rssi" && params.get("diag") === "1";
 
   const { data, error, isLoading } = useQuery({
     queryKey: ["netskope-history"],
@@ -359,7 +255,6 @@ export default function NetskopePanel() {
         </div>
       </div>
 
-      {showDiag && <NetskopeDiagnostic queries={queries} />}
 
       {isLoading && <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Chargement…</p>}
       {error && <p className="text-sm text-rose-600">{(error as Error).message}</p>}

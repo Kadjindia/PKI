@@ -198,9 +198,9 @@ DSI par le serveur. **Un seul passage de la DSI** : toute la logique réglable e
    aux variables du service `functions`, puis `docker compose up -d --force-recreate functions`.
    `POSTURE_CRON_SECRET` y est déjà.
 5. **Site (RSSI puis DSI)** : nouvelle image, comme à l'étape 4, puis pull.
-6. **Diagnostic (RSSI)** : onglet Netskope avec `?diag=1`, **Tester l'accès**. Ajuster si
-   besoin les requêtes de la table `netskope_queries` dans le Studio (champs, filtres), en les
-   vérifiant avec **Essayer**. Syntaxe validée : compteur `champ,total:count(_id)` avec
+6. **Contrôle (RSSI, Studio)** : après le premier calcul, `status` et `http_status` de la table
+   `netskope_results` (403 = droit manquant sur le jeton). Les requêtes se règlent dans la table
+   `netskope_queries` (champs, filtres). Syntaxe validée : compteur `champ,total:count(_id)` avec
    `groupbys=champ`, somme `champ,octets:sum(client_bytes)`, filtre `ccl in ['poor','low']`.
    À vérifier en priorité : le filtre IA générative `appcategory eq 'Generative AI'`.
 7. **Planification (RSSI, Studio)** : `supabase/sql/planification_netskope.sql` avec l'URL
@@ -245,8 +245,8 @@ Advanced Analytics à l'octet près.
    Un statut 500 « WorkerRequestCancelled » dans `net._http_response` signale un passage coupé
    au bout d'une minute (version antérieure au budget de 20 s) : les journées déjà calculées
    sont gardées, il suffit de relancer.
-4. **Contrôle (RSSI)** : onglet Netskope avec `?diag=1`, **Essayer** une requête sur 24 heures
-   et comparer avec Advanced Analytics sur les mêmes heures (fuseau UTC).
+4. **Contrôle (RSSI)** : onglet Netskope sur « Dernier(s) 1 jour », comparé avec Advanced
+   Analytics sur la même journée (fuseau UTC).
 
 ### Netskope : classements complets (décembre 2026)
 
