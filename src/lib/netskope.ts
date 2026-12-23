@@ -231,7 +231,7 @@ const LABELS: Record<string, Record<string, string>> = {
   status: { new: "Nouveau (non traité)" },
   alert_type: { malsite: "Site malveillant", malware: "Logiciel malveillant", ips: "Intrusion (IPS)", "compromised credential": "Identifiant compromis", dlp: "DLP", uba: "Comportement anormal" },
   managed_app: { true: "Gérée", false: "Non gérée", yes: "Gérée", no: "Non gérée", "": "Non renseigné" },
-  device_classification: { managed: "Géré", unmanaged: "Non géré", "not configured": "Non configuré", "": "Non classé" },
+  device_classification: { managed: "Géré", unmanaged: "Non géré", "not configured": "Non configuré", unknown: "Inconnu", "": "Non classé" },
   dlp_incident_severity: { critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse", info: "Information", informational: "Information", "": "Non renseignée" },
 };
 
