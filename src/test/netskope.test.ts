@@ -127,7 +127,7 @@ describe("netskope", () => {
   });
 });
 
-import { splitByDomain, rollupMonth, withPeriod, compactTop, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
+import { splitByDomain, rollupMonth, withPeriod, compactTop, snapshotPeriods, UNMATCHED as SPLIT_UNMATCHED } from "../../supabase/functions/netskope-proxy/domains";
 import { domainIndicator, domainList, domainUsers, perHundred, type DomainData } from "@/lib/netskope";
 
 describe("netskope par domaine", () => {
@@ -350,5 +350,13 @@ describe("classement complet (compactTop, noms distincts)", () => {
     expect(rest).toBe(10);
     expect(grouped).toEqual([]);
     expect(tiles).toEqual([{ label: "Big", value: 90 }, { label: "Autres", value: 10 }]);
+  });
+});
+
+describe("snapshotPeriods (état des postes relevé en milieu de journée)", () => {
+  it("rien avant 11 h UTC, la journée en cours ensuite", () => {
+    expect(snapshotPeriods(new Date("2026-12-28T10:59:00Z"))).toEqual([]);
+    expect(snapshotPeriods(new Date("2026-12-28T11:00:00Z"))).toEqual(["2026-12-28"]);
+    expect(snapshotPeriods(new Date("2026-12-28T23:30:00Z"))).toEqual(["2026-12-28"]);
   });
 });

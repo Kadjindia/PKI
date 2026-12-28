@@ -141,6 +141,16 @@ export function withPeriod(endpoint: string, query: unknown, from: Date, to: Dat
   return /\bor\b/i.test(q) ? `(${q}) and ${clause}` : `${q} and ${clause}`;
 }
 
+/**
+ * Journée à photographier pour l'état des postes (clientstatus). Netskope ne donne que l'état du
+ * moment (client connecté ou non) et pas son historique : mesuré la nuit, il compte les postes
+ * éteints comme désactivés (recette du 28/12/2026). On prend donc une photo par jour, à partir
+ * de `hourUtc` (11 h UTC = midi ou 13 h à Paris), rangée sous la date du jour, sans rattrapage.
+ */
+export function snapshotPeriods(now: Date, hourUtc = 11): string[] {
+  return now.getUTCHours() >= hourUtc ? [now.toISOString().slice(0, 10)] : [];
+}
+
 /** Libellé de la ligne qui regroupe le reste d'un classement (même valeur que OTHERS à l'écran). */
 export const REST_LABEL = "Autres";
 /** Lignes gardées par jour pour un classement ; le reste est regroupé en une ligne. */

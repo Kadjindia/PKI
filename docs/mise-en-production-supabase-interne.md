@@ -286,3 +286,20 @@ regroupe par statut du client (0 = activé, 1 = désactivé).
    proches de la console, période « Last 1 day ».
    Les jours d'avant le déploiement sont approximatifs : un poste revu depuis n'y est plus
    compté le jour où il a été vu pour la dernière fois avant.
+
+### Netskope : état des postes relevé à midi (décembre 2026)
+
+L'état du client (activé ou désactivé) est un état du moment : mesuré pendant le calcul de nuit,
+il comptait les postes éteints comme désactivés (1 408 contre environ 460 en journée). Netskope
+n'en garde pas l'historique. La fonction prend donc une photo par jour, au premier passage après
+11 h UTC, parmi les postes vus depuis minuit. Le calcul de nuit ne touche plus aux postes.
+
+1. **Ticket DSI** : remplacer le dossier `netskope-proxy`, puis
+   `docker compose up -d --force-recreate functions`.
+2. **Après le déploiement (RSSI, Studio)**, en un bloc :
+   `SELECT cron.schedule('netskope-postes', '10 11 * * *', $$ SELECT public.call_netskope() $$);`
+   `DELETE FROM public.netskope_results WHERE query_key = 'clients_status';`
+   `DELETE FROM public.netskope_queries WHERE key = 'test_evt';`
+3. **Site** : nouvelle image (textes des infobulles).
+4. **Contrôle** : le lendemain, onglet Postes sur « Dernier(s) 1 jour », comparé à la console
+   « Last 1 day » relevée vers midi. L'onglet se remplit un jour après l'autre, sans historique.
