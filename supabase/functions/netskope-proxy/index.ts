@@ -15,7 +15,7 @@
 // SHA-256 de l'e-mail, table rh_domaines) et n'enregistre que les totaux par domaine.
 // Aucune adresse ni aucun nom n'est écrit en base ou dans les journaux.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { averageMatchRate, rollupMonth, splitByDomain, userOf, withPeriod, compactTop, type DayResult, type Display, type Row } from "./domains.ts";
+import { averageMatchRate, rollupMonth, splitByDomain, userOf, withPeriod, compactTop, snapshotPeriods, type DayResult, type Display, type Row } from "./domains.ts";
 
 // Adresse du tenant acceptée avec ou sans https:// et / final
 const NETSKOPE_TENANT = Deno.env.get("NETSKOPE_TENANT")?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
@@ -223,7 +223,9 @@ async function cron(admin: Admin) {
 
   const todo: { q: Query; start: string }[] = [];
   for (const q of (queries ?? []) as Query[]) {
-    for (const start of expectedPeriods(q.period, now)) {
+    // État des postes : une photo par jour en milieu de journée, pas de rattrapage
+    const periods = q.endpoint === "events/datasearch/clientstatus" ? snapshotPeriods(now) : expectedPeriods(q.period, now);
+    for (const start of periods) {
       if (!done.has(`${q.key}|${q.period}|${start}`)) todo.push({ q, start });
     }
   }

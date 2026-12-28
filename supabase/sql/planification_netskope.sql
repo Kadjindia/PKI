@@ -39,6 +39,8 @@ REVOKE ALL ON FUNCTION public.call_netskope() FROM PUBLIC, anon, authenticated;
 SELECT cron.schedule('netskope-jour',   '30 5 * * *',      $$ SELECT public.call_netskope() $$);
 SELECT cron.schedule('netskope-avance', '40,50 5 * * *',   $$ SELECT public.call_netskope() $$);
 SELECT cron.schedule('netskope-avance-2', '*/10 6 * * *',  $$ SELECT public.call_netskope() $$);
+-- État des postes : photo quotidienne en milieu de journée (11 h 10 UTC), postes allumés
+SELECT cron.schedule('netskope-postes', '10 11 * * *',     $$ SELECT public.call_netskope() $$);
 
 -- Vérifications : voir controles_planification.sql.
 -- Lancer un calcul tout de suite : SELECT public.call_netskope();
